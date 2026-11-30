@@ -5,7 +5,7 @@ var SAVE_KEY = 'TL_SIM_STATE', CFG_KEY = 'TL_SIM_CFG';
 var G = null;        // 權威狀態（本機／房主）
 var V = null;        // 目前畫面用的視圖
 var SEAT = 'P';      // 我的座位
-var CFG = { mode: 'ai', ai: true };   // mode: ai | hot | net
+var CFG = { mode: 'ai', ai: true, pAI: [false, false, false] };   // mode: ai | hot | net
 var SEL = {};        // 介面暫存選擇
 var TAB = 'sch';
 var NET = { peer: null, conns: [], host: true, code: '' };
@@ -33,17 +33,34 @@ function changed() {
   scheduleAI();
 }
 var aiTimer = null;
+function pAIOn() { return (CFG.pAI || []).some(function (x) { return x; }); }
+function pAIAll() { return (CFG.pAI || []).every(function (x) { return x; }) && (CFG.pAI || []).length === 3; }
+// 這個提示是否由 AI 負責
+function aiOwns(who) {
+  if (who === 'M') return !!CFG.ai;
+  if (/^P[0-2]$/.test(who)) return !!(CFG.pAI || [])[+who.charAt(1)];
+  if (who === 'P' || who === 'ALL') return pAIAll();
+  return false;
+}
 function scheduleAI() {
-  if (!isHost() || !CFG.ai || !G || G.over) return;
-  if (!G.prompt || G.prompt.who !== 'M') return;
+  if (!isHost() || !G || G.over) return;
+  if (pAIOn()) PAI.observe(G);
+  if (!G.prompt || !aiOwns(G.prompt.who)) return;
   clearTimeout(aiTimer);
+  var delay = G.prompt.who === 'M' ? 450 : 650;
   aiTimer = setTimeout(function () {
-    var a = AI.act(G);
+    if (!G.prompt || !aiOwns(G.prompt.who)) return;
+    var who = G.prompt.who, mm = who === 'M';
+    var a = mm ? AI.act(G) : PAI.act(G);
     if (!a) return;
-    var err = ENG.apply(G, 'M', a);
-    if (err) { console.warn('AI err', err, a); if (G.prompt && G.prompt.kind === 'mmAbility') ENG.apply(G, 'M', { t: 'mmAbil', end: 1 }); }
+    var err = ENG.apply(G, mm ? 'M' : 'P', a);
+    if (err) {
+      console.warn('AI err', err, a);
+      if (G.prompt && G.prompt.kind === 'mmAbility') ENG.apply(G, 'M', { t: 'mmAbil', end: 1 });
+      else if (G.prompt && G.prompt.kind === 'pAbility') ENG.apply(G, 'P', { t: 'gw', end: 1 });
+    }
     changed();
-  }, 450);
+  }, delay);
 }
 function refreshView() {
   if (isHost()) V = G ? ENG.view(G, SEAT) : null;
@@ -59,7 +76,7 @@ function toast(m) {
 // ======================================================================
 // 畫面
 // ======================================================================
-function myTurn() { return V && V.prompt && ENG.canAct(SEAT, V.prompt.who) && V.prompt.kind !== 'wait'; }
+function myTurn() { return V && V.prompt && ENG.canAct(SEAT, V.prompt.who) && V.prompt.kind !== 'wait' && !(isHost() && aiOwns(V.prompt.who)); }
 function knownRole(id) {
   var k = (V.known || []).filter(function (x) { return x.k === 'role' && x.ch === id; });
   return k.length ? k[k.length - 1].role : null;
@@ -167,7 +184,7 @@ function renderPrompt() {
   $('prompt').innerHTML = h;
   bindPrompt();
 }
-function whoName(w) { return w === 'M' ? '脚本家' : w === 'P' ? '主人公' : w === 'ALL' ? '任一玩家' : '主人公' + TL.PROT[+w.slice(1)]; }
+function whoName(w) { if (isHost() && aiOwns(w)) return w === 'M' ? 'AI 脚本家' : 'AI 主角'; return w === 'M' ? '脚本家' : w === 'P' ? '主人公' : w === 'ALL' ? '任一玩家' : '主人公' + TL.PROT[+w.slice(1)]; }
 function ansChoice(i) { act({ t: 'ans', v: V.prompt.opts[i].v }); }
 
 // 出牌
@@ -356,6 +373,8 @@ function openNew() {
     '<label><input type="radio" name="nm" value="hot" ' + (CFG.mode === 'hot' ? 'checked' : '') + '> 同一台電腦（人類脚本家，切換視角）</label>' +
     '<label><input type="radio" name="nm" value="net" ' + (CFG.mode === 'net' ? 'checked' : '') + '> 連線房主</label></div>';
   h += '<div class="row" id="netAiRow"><label><input type="checkbox" id="nAi" ' + (CFG.ai ? 'checked' : '') + '> 連線時由 AI 當脚本家（所有人當主人公合作）</label></div>';
+  h += '<div class="row"><b>主角 AI</b>' + [0, 1, 2].map(function (i) { return '<label><input type="checkbox" id="nPA' + i + '"' + ((CFG.pAI || [])[i] ? ' checked' : '') + '> 主人公' + TL.PROT[i] + '</label>'; }).join('') +
+    '<span class="small">（勾選的主角由電腦操作；全勾＋人類脚本家＝你當脚本家對抗 AI 主角，全勾＋AI 脚本家＝觀戰）</span></div>';
   h += '<div class="row"><b>惨劇セット</b><select id="nSet"><option value="FS">First Steps（入門）</option><option value="BTX">Basic Tragedy Χ</option></select>' +
     '<b>難度</b><select id="nDiff"><option value="1">易（5ループ）</option><option value="2" selected>普通（4ループ）</option><option value="3">難（3ループ）</option></select></div>';
   h += '<div class="row"><b>脚本</b><label><input type="radio" name="ns" value="rnd" checked> 隨機產生</label><label><input type="radio" name="ns" value="edit"> 自訂（脚本編輯器）</label></div>';
@@ -388,10 +407,12 @@ function startNew() {
   if (!s) { alert('產生脚本失敗，請再試一次'); return; }
   CFG.mode = m;
   CFG.ai = m === 'ai' || (m === 'net' && $('nAi').checked);
+  CFG.pAI = [0, 1, 2].map(function (i) { return $('nPA' + i).checked; });
   if (m !== 'net') leaveRoom(true);
   NET.host = true;
   SEAT = CFG.ai ? 'P' : (m === 'hot' ? 'M' : SEAT);
   if (m === 'net' && !CFG.ai && SEAT === 'P') SEAT = 'M';
+  if (!CFG.ai && pAIAll()) SEAT = 'M';
   SEL = {};
   G = ENG.newGame(s, {});
   closeModal();
@@ -560,6 +581,7 @@ $('seatSel').addEventListener('change', function () {
 });
 (function init() {
   try { CFG = JSON.parse(localStorage.getItem(CFG_KEY)) || CFG; } catch (e) {}
+  if (!CFG.pAI) CFG.pAI = [false, false, false];
   try { G = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { G = null; }
   if (G && G.v !== 1) G = null;
   if (CFG.mode === 'net') CFG.mode = CFG.ai ? 'ai' : 'hot';

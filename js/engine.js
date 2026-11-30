@@ -8,7 +8,7 @@ var ENG = (function () {
   // ---------------------------------------------------------------- 工具
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-  function log(msg, secret) { G.log.push({ m: msg, s: secret ? 1 : 0, l: G.loop, d: G.day }); if (G.log.length > 600) G.log.shift(); }
+  function log(msg, secret) { G.logN = (G.logN || 0) + 1; G.log.push({ m: msg, s: secret ? 1 : 0, l: G.loop, d: G.day, i: G.logN }); if (G.log.length > 600) G.log.shift(); }
   function cn(id) { return TL.CHAR[id].name; }
   function bn(id) { return TL.BOARD[id].name; }
   function setDef() { return TL.SETS[G.scen.set]; }
@@ -688,7 +688,7 @@ var ENG = (function () {
     if (v.prompt && v.prompt.who === 'M') v.prompt = { who: 'M', kind: 'wait', title: '脚本家が考え中…' };
     v.queue = [];
     v.initArea = {};
-    delete v.ai;
+    delete v.ai; delete v.pai;
     return v;
   }
 

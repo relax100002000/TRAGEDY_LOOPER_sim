@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>惨劇RoopeR 模擬器</title>
+<link rel="stylesheet" href="css/tl.css">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<div id="top">
+  <h1>惨劇RoopeR</h1>
+  <span id="status">—</span>
+  <span style="margin-left:auto"></span>
+  <label>視角 <select id="seatSel">
+    <option value="P">主人公（全員）</option>
+    <option value="P0">主人公A</option>
+    <option value="P1">主人公B</option>
+    <option value="P2">主人公C</option>
+    <option value="M">脚本家</option>
+  </select></label>
+  <span id="netStat" class="small">本機模式</span>
+  <button id="btnLang">效果：中文</button>
+  <button id="btnNew">新遊戲</button>
+  <button id="btnNet">連線</button>
+</div>
+<div id="main">
+  <div id="boardWrap">
+    <div id="board"></div>
+    <div id="offBoard" class="small" style="margin-top:6px"></div>
+  </div>
+  <div id="side">
+    <div class="panel" id="prompt"></div>
+    <div class="panel" id="mmPanel" style="display:none"></div>
+    <div class="panel" id="detail"><div class="small">點選盤面上的角色可查看卡片詳細。</div></div>
+    <div class="panel">
+      <div class="tabs">
+        <button data-tab="sch" class="on">脚本・事件</button>
+        <button data-tab="known">判明情報</button>
+        <button data-tab="log">紀錄</button>
+      </div>
+      <div id="tab"></div>
+    </div>
+  </div>
+</div>
+<div class="panel" id="refDock"></div>
+<div class="credit">
+  素材：<a href="http://bakafire.main.jp/rooper/sr_dl_04_sozai.htm" target="_blank">惨劇コモンズ5th</a>（惨劇コモンズ作成：BakaFire・紺ノ玲／CC BY-SA 2.1 JP）。惨劇RoopeR © BakaFire Party。本工具為非官方愛好者作品。
+</div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+
+<script src="js/data.js"></script>
+<script src="js/zh.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/scenario.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/ref.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

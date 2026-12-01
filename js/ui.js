@@ -185,7 +185,7 @@ function renderPrompt() {
   if (V.over) {
     h = '<div class="title">' + overTitle(V.over) + '</div><div>' + esc(V.over.why) + '</div>';
     if (V.exCard && V.exCard[0]) h += '<div class="small">Exカード：' + [0, 1, 2].map(function (q) { return '主人公' + TL.PROT[q] + '=' + V.exCard[q]; }).join('、') + '</div>';
-    h += '<pre class="small">' + esc(SCEN.describe(V.scen)) + '</pre><button class="primary" onclick="openNew()">再來一局</button>';
+    h += '<pre class="small">' + esc(SCEN.describe(V.scen)) + '</pre><button class="primary" onclick="openNew()">再來一局</button> <button onclick="saveCurrentScen()">把這個劇本存入劇本庫</button>';
     $('prompt').innerHTML = h; return;
   }
   if (!p) { $('prompt').innerHTML = '<div class="wait">處理中…</div>'; return; }
@@ -369,7 +369,9 @@ function renderMM() {
   var el = $('mmPanel');
   if (SEAT !== 'M' || !V || V.scen.hidden) { el.style.display = 'none'; return; }
   el.style.display = '';
-  var h = '<h3>脚本（非公開）</h3><pre class="small">' + esc(SCEN.describe(V.scen)) + '</pre>';
+  var h = '<h3>脚本（非公開）' + (V.scen.title ? '：' + esc(V.scen.title) : '') + '</h3><pre class="small">' + esc(SCEN.describe(V.scen)) + '</pre>';
+  if (V.scen.guide) h += '<div class="small"><b>脚本家への指針</b>：' + esc(V.scen.guide) + '</div>';
+  h += '<div class="btns"><button onclick="saveCurrentScen()">把這個劇本存入劇本庫</button></div>';
   if (isHost() && G && !G.over) {
     h += '<details><summary class="small">手動調整（處理規則外情況，會公開記錄）</summary><div class="row"><select id="manT">' +
       visibleCast().map(function (id) { return '<option value="c:' + id + '">' + esc(cn(id)) + '</option>'; }).join('') +
@@ -439,19 +441,21 @@ function openNew() {
     '<span class="small">（勾選的主角由電腦操作；全勾＋人類脚本家＝你當脚本家對抗 AI 主角，全勾＋AI 脚本家＝觀戰）</span></div>';
   h += '<div class="row"><b>惨劇セット</b><select id="nSet">' + TL.SET_ORDER.map(function (k) { return '<option value="' + k + '">' + TL.SETS[k].name + (k === 'FS' ? '（入門）' : '') + '</option>'; }).join('') + '</select>' +
     '<b>難度</b><select id="nDiff"><option value="1">易（5ループ）</option><option value="2" selected>普通（4ループ）</option><option value="3">難（3ループ）</option></select></div>';
-  h += '<div class="row"><b>脚本</b><label><input type="radio" name="ns" value="rnd" checked> 隨機產生</label><label><input type="radio" name="ns" value="edit"> 自訂（脚本編輯器）</label></div>';
-  h += '<div id="edWrap"></div>';
+  h += '<div class="row"><b>脚本</b><label><input type="radio" name="ns" value="rnd" checked> 隨機產生</label><label><input type="radio" name="ns" value="edit"> 自訂（脚本編輯器）</label><label><input type="radio" name="ns" value="lib"> 劇本庫（<span id="libCnt">' + LIB.all().length + '</span>）</label></div>';
+  h += '<div id="edWrap"></div><div id="libWrap"></div>';
   h += '<div class="btns"><button class="primary" onclick="startNew()">開始</button><button onclick="closeModal()">取消</button></div>';
   $('modalBox').innerHTML = h; $('modal').style.display = 'flex';
   function upd() {
     var m = document.querySelector('input[name=nm]:checked').value;
     $('netAiRow').style.display = m === 'net' ? '' : 'none';
-    var ed = document.querySelector('input[name=ns]:checked').value === 'edit';
+    var ns = document.querySelector('input[name=ns]:checked').value, ed = ns === 'edit';
     var aiM = m === 'ai' || (m === 'net' && $('nAi').checked);
     document.querySelector('input[name=ns][value=edit]').disabled = aiM;
-    if (aiM) { document.querySelector('input[name=ns][value=rnd]').checked = true; ed = false; }
+    if (aiM && ed) { document.querySelector('input[name=ns][value=rnd]').checked = true; ed = false; ns = 'rnd'; }
     if (ed && !$('edWrap').innerHTML) ED.open($('nSet').value);
-    if (!ed) $('edWrap').innerHTML = '';
+    if (!ed) { $('edWrap').innerHTML = ''; ED.libId = null; }
+    if (ns === 'lib') LIBUI.render(); else $('libWrap').innerHTML = '';
+    $('nDiff').disabled = ns !== 'rnd';
   }
   Array.prototype.forEach.call(document.querySelectorAll('#modalBox input'), function (x) { x.addEventListener('change', upd); });
   $('nSet').addEventListener('change', function () { if ($('edWrap').innerHTML) ED.open($('nSet').value); });
@@ -462,9 +466,14 @@ function startNew() {
   var m = document.querySelector('input[name=nm]:checked').value;
   var set = $('nSet').value, diff = +$('nDiff').value;
   var s;
-  if (document.querySelector('input[name=ns]:checked').value === 'edit') {
-    s = ED.read(); var e = SCEN.validate(s);
+  var ns = document.querySelector('input[name=ns]:checked').value;
+  if (ns === 'edit') {
+    s = ED.read(); var e = SCEN.validate(JSON.parse(JSON.stringify(s)));
     if (e.length) { alert('脚本有問題：\n' + e.join('\n')); return; }
+  } else if (ns === 'lib') {
+    if (!LIBUI.sel || !LIB.get(LIBUI.sel)) { alert('請先在劇本庫中選擇一個劇本'); return; }
+    s = LIB.scen(LIBUI.sel); var e2 = SCEN.validate(JSON.parse(JSON.stringify(s)));
+    if (e2.length) { alert('劇本有問題：\n' + e2.join('\n')); return; }
   } else s = SCEN.random(set, diff);
   if (!s) { alert('產生脚本失敗，請再試一次'); return; }
   CFG.mode = m;
@@ -482,6 +491,52 @@ function startNew() {
   if (m === 'net' && !NET.peer) hostRoom();
 }
 
+// ---------------------------------------------------------------- 劇本庫
+function saveCurrentScen() {
+  var sc = (G && isHost()) ? G.scen : V.scen;
+  if (!sc || sc.hidden) { toast('看不到完整劇本'); return; }
+  var nm = prompt('劇本名稱', sc.title && sc.title !== '隨機脚本' ? sc.title : ''); if (!nm) return;
+  if (LIB.save(nm, sc)) toast('已存入劇本庫：' + nm);
+}
+var LIBUI = {
+  sel: null,
+  render: function () {
+    var l = LIB.all(), h = '<div class="ed">';
+    if (!l.length) h += '<div class="small">劇本庫是空的。可以在「自訂（脚本編輯器）」輸入劇本後按「存入劇本庫」，或在下方匯入。</div>';
+    else {
+      h += '<table class="sch libT"><tr><th></th><th>劇本</th><th>惨劇セット</th><th>規模</th><th></th></tr>';
+      TL.SET_ORDER.forEach(function (k) {
+        l.filter(function (x) { return x.set === k; }).forEach(function (x) {
+          var s = x.s;
+          h += '<tr class="' + (LIBUI.sel === x.id ? 'libSel' : '') + '"><td><input type="radio" name="libPick" value="' + x.id + '"' + (LIBUI.sel === x.id ? ' checked' : '') + ' onchange="LIBUI.pick(this.value)"></td><td>' + esc(x.name) + '</td><td>' + esc(TL.SETS[k].abbr || k) + '</td><td>' + s.loops + 'L×' + s.days + '日・' + s.cast.length + '人</td>' +
+            '<td><button onclick="LIBUI.edit(\'' + x.id + '\')">編輯</button><button onclick="LIBUI.code(\'' + x.id + '\')">代碼</button><button onclick="LIBUI.del(\'' + x.id + '\')">刪除</button></td></tr>';
+        });
+      });
+      h += '</table>';
+      h += '<div class="small">選好劇本後按「開始」。劇本存在這台電腦的瀏覽器裡；換瀏覽器或清除資料前請先匯出備份。</div>';
+    }
+    h += '<details style="margin-top:6px"><summary>匯入／匯出</summary><div class="row"><button onclick="LIB.exportFile()"' + (l.length ? '' : ' disabled') + '>匯出全部（JSON 檔）</button> 匯入檔案 <input type="file" id="libFile" accept=".json,.txt"></div>' +
+      '<div class="row"><textarea id="libText" rows="3" style="width:100%" placeholder="貼上劇本代碼（TLS1:…）或 JSON"></textarea></div><div class="btns"><button onclick="LIBUI.importText()">匯入貼上的內容</button></div></details>';
+    $('libWrap').innerHTML = h + '</div>';
+    if ($('libCnt')) $('libCnt').textContent = l.length;
+    var f = $('libFile'); if (f) f.addEventListener('change', function () { var file = f.files[0]; if (!file) return; var r = new FileReader(); r.onload = function () { LIBUI.report(LIB.importText(r.result)); }; r.readAsText(file); });
+  },
+  pick: function (id) { LIBUI.sel = id; var it = LIB.get(id); if (it) $('nSet').value = it.set; LIBUI.render(); },
+  edit: function (id) {
+    var it = LIB.get(id); if (!it) return;
+    if (document.querySelector('input[name=nm][value=ai]').checked) document.querySelector('input[name=nm][value=hot]').checked = true;
+    $('nAi').checked = false;
+    document.querySelector('input[name=ns][value=edit]').disabled = false;
+    document.querySelector('input[name=ns][value=edit]').checked = true;
+    $('libWrap').innerHTML = ''; $('nSet').value = it.set;
+    ED.load(JSON.parse(JSON.stringify(it.s)), id);
+  },
+  code: function (id) { var c = LIB.code(id); prompt('劇本代碼（可複製給別人，在「匯入」貼上）', c); },
+  del: function (id) { var it = LIB.get(id); if (it && confirm('刪除劇本「' + it.name + '」？')) { LIB.del(id); if (LIBUI.sel === id) LIBUI.sel = null; LIBUI.render(); } },
+  importText: function () { LIBUI.report(LIB.importText($('libText').value)); },
+  report: function (r) { alert('匯入 ' + r.ok + ' 個劇本' + (r.bad.length ? '\n\n無法匯入：\n' + r.bad.join('\n') : '')); LIBUI.render(); }
+};
+
 // ---------------------------------------------------------------- 脚本編輯器
 var ED = {
   open: function (set) {
@@ -493,6 +548,8 @@ var ED = {
     h += ' <span id="edY2W">狂った真実の変化先 <select id="edY2">' + sd.Y.map(function (r) { return '<option>' + r.name + '</option>'; }).join('') + '</select></span>';
     h += ' <span id="edLiarW">嘘憑き追加 <select id="edLiar"><option value="">（なし）</option><option>キラー</option><option>クロマク</option><option>フラグメント</option></select></span>';
     h += ' <button onclick="ED.fillRandom()">隨機填入</button></div>';
+    h += '<div class="row">劇本名稱 <input id="edTitle" style="width:220px" placeholder="例：第一個惨劇"> <button onclick="ED.saveLib()">存入劇本庫</button><span class="small" id="edLibMsg"></span></div>';
+    h += '<div class="row">脚本家への指針（非公開） <textarea id="edGuide" rows="2" style="width:70%"></textarea></div>';
     h += '<div class="small" id="edNeed"></div>';
     h += '<table><tr><th>登場</th><th>角色</th><th>役職</th><th>設定</th></tr>';
     TL.CHARS.forEach(function (c) {
@@ -522,7 +579,8 @@ var ED = {
     $('edInc').appendChild(tr); ED.check();
   },
   read: function () {
-    var sd = TL.SETS[ED.set], s = { set: ED.set, loops: +$('edLoops').value, days: +$('edDays').value, Y: $('edY').value, X: [], cast: [], inc: [], title: '自訂脚本' };
+    var sd = TL.SETS[ED.set], s = { set: ED.set, loops: +$('edLoops').value, days: +$('edDays').value, Y: $('edY').value, X: [], cast: [], inc: [], title: ($('edTitle') && $('edTitle').value.trim()) || '自訂脚本' };
+    if ($('edGuide') && $('edGuide').value.trim()) s.guide = $('edGuide').value.trim();
     for (var i = 0; i < sd.nX; i++) s.X.push($('edX' + i).value);
     var xr = s.X.map(function (n) { return SCEN.rule(ED.set, 'X', n) || {}; });
     if (s.X.indexOf('最低の脚本') >= 0) s.minusN = +$('edMinus').value;
@@ -556,11 +614,26 @@ var ED = {
     $('edNeed').textContent = '需要的役職：' + Object.keys(need).map(function (r) { return r + '×' + need[r]; }).join('、');
     $('edErr').textContent = SCEN.validate(JSON.parse(JSON.stringify(s))).join(' ／ ');
   },
-  fillRandom: function () {
-    var s = SCEN.random(ED.set, 2); if (!s) return;
+  saveLib: function () {
+    var s = ED.read(), e = SCEN.validate(JSON.parse(JSON.stringify(s)));
+    if (e.length && !confirm('劇本還有問題：\n' + e.slice(0, 5).join('\n') + '\n\n仍要存入劇本庫嗎？')) return;
+    if (!$('edTitle').value.trim()) { var nm = prompt('劇本名稱', s.title === '自訂脚本' ? '' : s.title); if (!nm) return; $('edTitle').value = nm; s.title = nm; }
+    var id = LIB.save(s.title, s, ED.libId);
+    if (id) { ED.libId = id; $('edLibMsg').textContent = '　已存入劇本庫：' + s.title; }
+  },
+  load: function (s, id) {
+    ED.open(s.set); ED.fill(s); ED.libId = id || null;
+    $('edTitle').value = s.title && s.title !== '自訂脚本' && s.title !== '隨機脚本' ? s.title : '';
+    $('edGuide').value = s.guide || '';
+    ED.check();
+  },
+  fillRandom: function () { var s = SCEN.random(ED.set, 2); if (s) ED.fill(s); },
+  fill: function (s) {
+    s = JSON.parse(JSON.stringify(s));
     $('edLoops').value = s.loops; $('edDays').value = s.days; $('edY').value = s.Y;
     s.X.forEach(function (x, i) { $('edX' + i).value = x; });
     if (s.minusN != null) $('edMinus').value = s.minusN;
+    s.cast.forEach(function (c) { var t = TL.splitRole(c.role); if (t.back) { c.role = t.front; c.back = t.back; } });
     if (s.Y2) $('edY2').value = s.Y2;
     $('edLiar').value = s.liarAdd || '';
     TL.CHARS.forEach(function (c) { if (c.spawn) return; $('edC_' + c.id).checked = false; $('edR_' + c.id).value = 'パーソン'; });

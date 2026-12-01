@@ -178,3 +178,4 @@ table.sch tr.occ td { color: #ff6b6b; }
 .curseImg { width: 18px; height: 24px; }
 .shRule td.ct.ura { background: #222; color: #fff; }
 .shNote { background: #fff; border: 1px solid #999; padding: 4px 6px; font-size: 11px; margin-bottom: 6px; }
+.libT td{white-space:nowrap} .libT tr.libSel td{background:#2a2114}

@@ -109,11 +109,16 @@ try { LANG = localStorage.getItem('TL_LANG') || 'zh'; } catch (e) {}
 TL.tx = {
   gw: function (id, i) { var z = TL.ZH.gw[id]; return LANG === 'zh' && z && z[i] ? z[i] : TL.CHAR[id].gw[i].text; },
   trait: function (id) { return LANG === 'zh' && TL.ZH.trait[id] ? TL.ZH.trait[id] : TL.CHAR[id].trait; },
-  role: function (r) { return LANG === 'zh' && TL.ZH.role[r] ? TL.ZH.role[r] : (TL.ROLES[r] || {}).text || ''; },
+  role: function (r) {
+    if (String(r).indexOf('/') >= 0) { var p = String(r).split('/'); return '［表］' + TL.tx.role(p[0]) + '\n［裏］' + TL.tx.role(p[1]); }
+    return LANG === 'zh' && TL.ZH.role[r] ? TL.ZH.role[r] : (TL.ROLES[r] || {}).text || ''; },
+  setText: function (k) { return LANG === 'zh' && TL.ZH.setText && TL.ZH.setText[k] ? TL.ZH.setText[k] : (TL.SETS[k] || {}).exText || ''; },
   inc: function (n) { return LANG === 'zh' && TL.ZH.inc[n] ? TL.ZH.inc[n] : TL.INCIDENTS[n]; },
   rule: function (r) { return LANG === 'zh' ? (TL.ZH.rule[r.name] || r.text) : r.text; },
   // 名稱：日文（中文）
-  roleN: function (r) { var z = TL.ZH.roleName[r]; return LANG === 'zh' && z ? r + '（' + z + '）' : r; },
+  roleN: function (r) {
+    if (String(r).indexOf('/') >= 0) return String(r).split('/').map(function (x) { return TL.tx.roleN(x); }).join('／');
+    var z = TL.ZH.roleName[r]; return LANG === 'zh' && z ? r + '（' + z + '）' : r; },
   incN: function (n) { var z = TL.ZH.incName[n]; return LANG === 'zh' && z && z !== n ? n + '（' + z + '）' : n; },
   ruleN: function (n) { var z = TL.ZH.ruleName[n]; return LANG === 'zh' && z && z !== n ? n + '（' + z + '）' : n; },
   chN: function (id) { var z = TL.ZH.chName[id]; return LANG === 'zh' && z ? TL.CHAR[id].name + '（' + z + '）' : TL.CHAR[id].name; },

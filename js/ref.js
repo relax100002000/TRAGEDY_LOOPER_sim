@@ -19,7 +19,7 @@ var REF = (function () {
   // 這局有關的資訊（脚本家／遊戲結束看得到全部；主角只看得到判明的ルールX）
   function ctx(V) {
     var s = V.scen, full = !s.hidden, c = { full: full, Y: null, X: [], roles: {}, inc: {}, cast: {} };
-    if (full) { c.Y = s.Y; c.X = s.X.slice(); s.cast.forEach(function (x) { c.roles[x.role] = (c.roles[x.role] || 0) + 1; }); }
+    if (full) { c.Y = s.Y; c.X = s.X.slice(); s.cast.forEach(function (x) { c.roles[x.role] = (c.roles[x.role] || 0) + 1; if (x.back) c.roles[x.back] = (c.roles[x.back] || 0) + 1; }); }
     else (V.known || []).forEach(function (k) { if (k.k === 'ruleX' && c.X.indexOf(k.name) < 0) c.X.push(k.name); });
     s.inc.forEach(function (i) { (c.inc[i.name] = c.inc[i.name] || []).push(i.day); });
     s.cast.forEach(function (x) { c.cast[x.id] = 1; });
@@ -146,6 +146,8 @@ var REF = (function () {
     var roles = set.roleOrder;
     // 規則表
     var h = '<div class="sheet' + (wide ? ' wide' : '') + '"><div class="shMain">';
+    var stx = TL.tx.setText(V.scen.set);
+    if (stx && match(stx)) h += '<div class="shBar">' + (zh() ? '本セットの追加規則' : '各種追加ルール') + '</div><div class="shNote">' + esc(stx).replace(/\n/g, '<br>') + '</div>';
     h += '<table class="shT shRule"><tr><th class="diag"></th><th class="rname">' + (zh() ? '規則名稱' : 'ルール名') + '</th>' +
       roles.map(function (r) { return '<th class="vt" title="' + esc(r + (TL.ZH.roleName[r] ? '／' + TL.ZH.roleName[r] : '')) + '"><span>' + esc(rn(r)) + '</span></th>'; }).join('') +
       (wide ? '<th>' + (zh() ? '追加規則' : '追加ルール') + '</th>' : '') + '</tr>';
@@ -156,7 +158,14 @@ var REF = (function () {
         if (!match(r.name + (TL.ZH.ruleName[r.name] || '') + txt)) return;
         h += '<tr class="' + (used ? 'used' : '') + (i === 0 ? ' gTop' : '') + '">' + (i === 0 || FILTER ? '<td class="grp" rowspan="' + (FILTER ? 1 : g[1].length + (wide ? 0 : g[1].filter(function (x) { return TL.tx.rule(x); }).length)) + '"><span>Rule ' + g[0] + '</span></td>' : '') +
           '<td class="rname">' + (used ? '★' : '') + esc(r.name) + (zh() && TL.ZH.ruleName[r.name] && TL.ZH.ruleName[r.name] !== r.name ? '<br><small>' + esc(TL.ZH.ruleName[r.name]) + '</small>' : '') + '</td>' +
-          roles.map(function (k) { var n = r.roles[k]; return '<td class="ct">' + (n ? CIRC[n] || n : '') + '</td>'; }).join('') +
+          roles.map(function (k) {
+            var n = r.roles[k], mark = '';
+            if (!n) Object.keys(r.roles).forEach(function (pk) { var p = pk.split('/'); if (p.length > 1) { if (p[0] === k) mark = '表'; if (p[1] === k) mark = '裏'; } });
+            if (r.minus && k === 'マイナス') return '<td class="ct">0~2</td>';
+            if (r.liar && ['キラー', 'クロマク', 'フラグメント'].indexOf(k) >= 0) mark = '?';
+            if ((r.exKP && k === 'キーパーソン') || (r.zombie && k === 'ゾンビ')) mark = '?';
+            return '<td class="ct' + (mark === '裏' ? ' ura' : '') + '">' + (n ? CIRC[n] || n : mark) + '</td>';
+          }).join('') +
           (wide ? '<td class="add">' + fx(txt) + '</td></tr>' : '</tr>' + (txt ? '<tr class="' + (used ? 'used' : '') + '"><td class="add sub" colspan="' + (roles.length + 1 + (FILTER ? 1 : 0)) + '">' + fx(txt) + '</td></tr>' : ''));
       });
     });

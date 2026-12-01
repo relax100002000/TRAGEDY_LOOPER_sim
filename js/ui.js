@@ -13,7 +13,7 @@ function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function cn(id) { return TL.CHAR[id].name; }
 var PHASE = { setup: '準備', loopStart: 'ループ開始', mmCards: '脚本家行動フェイズ', pCards: '主人公行動フェイズ', resolve: '行動解決フェイズ', mmAbility: '脚本家能力フェイズ', pAbility: '主人公能力フェイズ', incident: '事件フェイズ', turnEnd: 'ターン終了フェイズ', loopEnd: 'ループ終了', final: '最終決戦', over: 'ゲーム終了' };
-var CNT_IMG = { gw: 'img/tokens/chip_01.png', par: 'img/tokens/chip_02.png', intr: 'img/tokens/chip_03.png', guard: 'img/tokens/guard.png' };
+var CNT_IMG = { gw: 'img/tokens/chip_01.png', par: 'img/tokens/chip_02.png', intr: 'img/tokens/chip_03.png', guard: 'img/tokens/guard.png', hope: 'img/tokens/chip_11.png', despair: 'img/tokens/chip_12.png' };
 
 // ======================================================================
 // 動作
@@ -60,7 +60,7 @@ function scheduleAI() {
       else if (G.prompt && G.prompt.kind === 'pAbility') ENG.apply(G, 'P', { t: 'gw', end: 1 });
     }
     changed();
-  }, delay);
+  }, (window.FAST ? 5 : delay));
 }
 function refreshView() {
   if (isHost()) V = G ? ENG.view(G, SEAT) : null;
@@ -85,8 +85,14 @@ function render() {
   $('seatSel').value = SEAT;
   $('seatSel').disabled = CFG.mode === 'ai' || (CFG.mode === 'net' && !NET.host && false);
   if (!V) { $('status').textContent = '請按「新遊戲」開始'; $('board').innerHTML = ''; $('prompt').innerHTML = '<div class="title">尚未開始</div><button class="primary" onclick="openNew()">新遊戲</button>'; renderTab(); return; }
-  var s = V.scen;
-  $('status').innerHTML = (V.over ? '' : '第 ' + V.loop + '/' + s.loops + ' ループ　第 ' + V.day + '/' + s.days + ' 日　') + esc(PHASE[V.phase] || V.phase) + (V.over ? '' : '　<span class="leader">リーダー：' + TL.PROT[V.leader] + '</span>');
+  var s = V.scen, sd = TL.SETS[s.set];
+  var st = (V.over ? '' : '第 ' + V.loop + '/' + s.loops + ' ループ　第 ' + V.day + '/' + s.days + ' 日　') + esc(PHASE[V.phase] || V.phase) + (V.over ? '' : '　<span class="leader">リーダー：' + TL.PROT[V.leader] + '</span>');
+  if (sd.ex) st += '　<span class="exg" title="Exゲージ"><img src="img/tokens/chip_10.png">Ex ' + V.ex + '</span>';
+  if (sd.world) st += '　<span class="world ' + (V.ex % 2 ? 'back' : 'front') + '">' + (V.ex % 2 ? '裏世界' : '表世界') + '</span>';
+  if (sd.traitor) st += '　<span class="small">死亡済 ' + Object.keys(V.deadTok || {}).length + '・交友済 ' + Object.keys(V.friendTok || {}).length + '</span>';
+  if (V.exCard && V.exCard.mine) st += '　<span class="leader" title="主人公の秘密">あなたのExカード：' + V.exCard.mine + '</span>';
+  if (SEAT === 'M' && V.exCard && !V.exCard.mine && !V.scen.hidden) st += '　<span class="small">Exカード：' + [0, 1, 2].map(function (p) { return TL.PROT[p] + '=' + V.exCard[p]; }).join(' ') + '</span>';
+  $('status').innerHTML = st;
   renderPrompt();
   renderBoard();
   renderMM();
@@ -99,28 +105,33 @@ function placedImgs(t) {
   var plan = (SEL.plan || []).filter(function (x) { return x.t === t; }).map(function (x) { return '<img class="selCard" src="' + TL.cardImg(SEL.owner, x.c) + '" title="' + esc(TL.card(SEL.owner, x.c).name) + '（予定）">'; });
   return placedOn(t).map(function (x) {
     var nm = x.c ? TL.card(x.o, x.c).name : '（裏向き）';
-    return '<img src="' + TL.cardImg(x.o, x.c) + '" class="' + (x.nul ? 'nul' : '') + '" title="' + (x.o === 'M' ? '脚本家' : '主人公' + TL.PROT[x.o]) + '：' + esc(nm) + (x.nul ? '（無効）' : '') + '">';
+    return '<img src="' + TL.cardImg(x.o, x.c) + '" class="' + (x.nul ? 'nul' : '') + '" title="' + (x.o === 'M' ? '脚本家' : '主人公' + TL.PROT[x.o]) + '：' + esc(nm) + (x.nul ? '（無効）' : '') + (x.as ? '（友好+1として解決）' : '') + '">';
   }).concat(plan).join('');
 }
+function visibleCast() { return Object.keys(V.ch); }
 function renderBoard() {
-  var h = '';
+  var h = '', sd = TL.SETS[V.scen.set];
   TL.BOARDS.forEach(function (b) {
     var t = 'b:' + b.id;
     h += '<div class="area' + (tgtOn(t) ? ' tgt' : '') + '" style="background-image:url(' + b.img + ');grid-row:' + (b.r + 1) + ';grid-column:' + (b.c + 1) + '" data-t="' + t + '">';
-    h += '<div class="areaHead"><span class="nm">' + b.name + '</span><span class="bintr" title="暗躍"><img src="' + CNT_IMG.intr + '">' + V.bd[b.id] + '</span><span class="bpc">' + placedImgs(t) + '</span>';
+    h += '<div class="areaHead"><span class="nm">' + b.name + '</span><span class="bintr" title="暗躍' + (sd.hsa ? '（犠牲者＝パーソンの死体として扱う）' : '') + '"><img src="' + CNT_IMG.intr + '">' + V.bd[b.id] + '</span>';
+    if (V.curseBd && V.curseBd[b.id]) h += '<span class="bintr" title="呪いカード（ボード）"><img src="img/extra/extra_a.png" class="curseImg">×' + V.curseBd[b.id] + '</span>';
+    if (sd.hsa) { ENG.bind(V); h += '<span class="small" title="死体の数（暗躍Cを含む）">死体 ' + ENG.corpsesIn(V, b.id) + '</span>'; }
+    (V.closed || []).forEach(function (c) { if (c.b === b.id && V.day >= c.from && V.day <= c.to) h += '<span class="small" style="color:#ff8080">⛔クローズド（〜第' + c.to + '日）</span>'; });
+    h += '<span class="bpc">' + placedImgs(t) + '</span>';
     var turf = V.scen.cast.filter(function (c) { return c.id === 'boss' && c.turf === b.id; })[0];
     if (turf) h += '<img src="img/tokens/turf.png" style="width:22px" title="大物のテリトリー">';
     h += '</div><div class="chars">';
-    V.scen.cast.forEach(function (c) {
-      var o = V.ch[c.id];
+    visibleCast().forEach(function (id) {
+      var o = V.ch[id];
       if (o.removed || o.area !== b.id) return;
-      h += charHtml(c.id);
+      h += charHtml(id);
     });
     h += '</div></div>';
   });
   $('board').innerHTML = h;
-  var off = V.scen.cast.filter(function (c) { return V.ch[c.id].removed; });
-  $('offBoard').innerHTML = off.length ? 'ボード外：' + off.map(function (c) { return esc(cn(c.id)) + (c.godLoop ? '（第' + c.godLoop + 'ループから）' : ''); }).join('、') : '';
+  var off = V.scen.cast.filter(function (c) { return V.ch[c.id] && V.ch[c.id].removed; });
+  $('offBoard').innerHTML = off.length ? 'ボード外：' + off.map(function (c) { return esc(cn(c.id)) + (c.godLoop ? '（第' + c.godLoop + 'ループから）' : '') + (c.transferDay ? '（第' + c.transferDay + '日に登場）' : ''); }).join('、') : '';
   Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (el) {
     el.addEventListener('click', function (e) { var t = el.getAttribute('data-t'); e.stopPropagation(); if (tgtOn(t)) onTarget(t); else if (t.charAt(0) === 'c') showDetail(t.slice(2)); });
   });
@@ -128,14 +139,20 @@ function renderBoard() {
 function charHtml(id) {
   var o = V.ch[id], d = TL.CHAR[id], t = 'c:' + id;
   var r = null, cls = 'role', full = !V.scen.hidden;
-  if (full) { ENG.bind(V); r = ENG.baseRole(id); var er = ENG.role(id); if (er !== r) r += '→' + er; }
+  if (full) { ENG.bind(V); r = ENG.scriptRole(id); var er = ENG.role(id); if (er !== r && er !== r.split('/')[0]) r += '→' + er; }
   else { r = knownRole(id); if (r) cls += ' known'; }
   var h = '<div class="chr' + (o.dead ? ' dead' : '') + (tgtOn(t) ? ' tgt' : '') + '" data-t="' + t + '" title="' + esc(charTip(id)) + '">';
   h += '<img class="cimg" src="' + (o.dead ? d.imgDead : d.img) + '" alt="' + esc(d.name) + '">';
   if (r) h += '<div class="' + cls + '">' + esc(r) + '</div>';
   h += '<div class="limit" title="不安臨界">臨' + d.lim + '</div>';
+  var marks = '';
+  if (o.ex) marks += '<img src="img/extra/extra_back.png" title="Exカード' + (o.fakeEx ? '（偽装自殺：主人公はカードをセットできない）' : '') + '">';
+  if (o.curse) marks += '<img src="img/extra/extra_a.png" title="呪いカード（憑りついている）">';
+  if (V.deadTok && V.deadTok[id]) marks += '<img src="img/tokens/token_01.png" title="死亡済トークン">';
+  if (V.friendTok && V.friendTok[id]) marks += '<img src="img/tokens/token_02.png" title="交友済トークン">';
+  if (marks) h += '<div class="marks">' + marks + '</div>';
   h += '<div class="cnts">';
-  ['par', 'gw', 'intr', 'guard'].forEach(function (k) { if (o[k]) h += '<span class="cnt"><img src="' + CNT_IMG[k] + '">' + o[k] + '</span>'; });
+  ['par', 'gw', 'intr', 'hope', 'despair', 'guard'].forEach(function (k) { if (o[k]) h += '<span class="cnt" title="' + ENG.KN[k] + '"><img src="' + CNT_IMG[k] + '">' + o[k] + '</span>'; });
   h += '</div><div class="pc">' + placedImgs(t) + '</div>';
   h += '<div class="nm">' + esc(d.name) + (o.dead ? '（死亡）' : '') + '</div></div>';
   return h;
@@ -144,23 +161,30 @@ function showDetail(id) {
   var d = TL.CHAR[id], o = V.ch[id];
   var h = '<div style="display:flex;gap:8px"><img src="' + (o.dead ? d.imgDead : d.img) + '" style="width:150px;border-radius:6px">';
   h += '<div class="small">' + esc(charTip(id)).replace(/\n/g, '<br>');
-  h += '<br><br>不安 ' + o.par + '／友好 ' + o.gw + '／暗躍 ' + o.intr + (o.guard ? '／護衛 ' + o.guard : '') + (o.dead ? '<br>（死亡）' : '');
-  var r = V.scen.hidden ? knownRole(id) : ENG.baseRole(id); if (r) h += '<br>' + (V.scen.hidden ? '判明役職' : '役職') + '：<b>' + esc(TL.tx.roleN(r)) + '</b><br>' + esc(TL.tx.role(r)).replace(/\n/g, '<br>');
+  h += '<br><br>' + ['par', 'gw', 'intr', 'hope', 'despair', 'guard'].filter(function (k) { return o[k] || ['par', 'gw', 'intr'].indexOf(k) >= 0; }).map(function (k) { return ENG.KN[k] + ' ' + o[k]; }).join('／') + (o.dead ? '<br>（死亡）' : '') + (o.ex ? '<br>Exカードあり' : '') + (o.curse ? '<br>呪いが憑りついている' : '');
+  var r = V.scen.hidden ? knownRole(id) : (ENG.bind(V), ENG.scriptRole(id)); if (r) h += '<br>' + (V.scen.hidden ? '判明役職' : '役職') + '：<b>' + esc(TL.tx.roleN(r)) + '</b><br>' + esc(TL.tx.role(r)).replace(/\n/g, '<br>');
   h += '</div></div>';
   $('detail').innerHTML = h;
 }
+function areaName(a) { if (a === '*') return '脚本家が決定'; return a.split('|').map(function (x) { return TL.BOARD[x].name; }).join('か'); }
 function charTip(id) {
-  var d = TL.CHAR[id], s = TL.tx.chN(id) + '　不安臨界 ' + d.lim + '　[' + TL.tx.tags(d.tags).join('・') + ']\n初期エリア：' + (d.area === '*' ? '脚本家が決定' : TL.BOARD[d.area].name) + (d.forbid.length ? '　禁止エリア：' + d.forbid.map(function (b) { return TL.BOARD[b].name; }).join('・') : '');
+  var d = TL.CHAR[id], s = TL.tx.chN(id) + '　不安臨界 ' + d.lim + '　[' + TL.tx.tags(d.tags).join('・') + ']\n初期エリア：' + areaName(d.area) + (d.forbid.length ? '　禁止エリア：' + d.forbid.map(function (b) { return TL.BOARD[b].name; }).join('・') : '');
   if (d.trait) s += '\n【特性】' + TL.tx.trait(id);
   d.gw.forEach(function (g, i) { s += '\n友好' + g.n + (g.once ? '（每輪迴限1次）' : '') + '：' + TL.tx.gw(id, i); });
   return s;
 }
 
 // ---------------------------------------------------------------- 提示面板
+function overTitle(o) {
+  if (o.winner === 'P') return '🎉 主人公の勝利';
+  if (o.winner === 'M') return '💀 脚本家の勝利';
+  return '🗡 裏切り者の勝利';
+}
 function renderPrompt() {
   var p = V.prompt, h = '';
   if (V.over) {
-    h = '<div class="title">' + (V.over.winner === 'P' ? '🎉 主人公の勝利' : '💀 脚本家の勝利') + '</div><div>' + esc(V.over.why) + '</div>';
+    h = '<div class="title">' + overTitle(V.over) + '</div><div>' + esc(V.over.why) + '</div>';
+    if (V.exCard && V.exCard[0]) h += '<div class="small">Exカード：' + [0, 1, 2].map(function (q) { return '主人公' + TL.PROT[q] + '=' + V.exCard[q]; }).join('、') + '</div>';
     h += '<pre class="small">' + esc(SCEN.describe(V.scen)) + '</pre><button class="primary" onclick="openNew()">再來一局</button>';
     $('prompt').innerHTML = h; return;
   }
@@ -181,6 +205,7 @@ function renderPrompt() {
   else if (p.kind === 'yesno') h += '<div class="btns"><button class="primary" onclick="act({t:\'ans\',v:true})">是</button><button onclick="act({t:\'ans\',v:false})">否</button></div>';
   else if (p.kind === 'nextLoop') h += '<div class="btns"><button class="primary" onclick="act({t:\'ans\',v:1})">開始下一個ループ</button></div>';
   else if (p.kind === 'final') h += finalHtml();
+  else if (p.kind === 'culpritGuess') h += culpritHtml();
   $('prompt').innerHTML = h;
   bindPrompt();
 }
@@ -188,13 +213,14 @@ function whoName(w) { if (isHost() && aiOwns(w)) return w === 'M' ? 'AI 脚本�
 function ansChoice(i) { act({ t: 'ans', v: V.prompt.opts[i].v }); }
 
 // 出牌
-function allTargets() {
+function allTargets(owner) {
   ENG.bind(V);
-  return V.scen.cast.map(function (c) { return 'c:' + c.id; }).concat(TL.BOARDS.map(function (b) { return 'b:' + b.id; })).filter(function (t) { return ENG.validTarget(V, t); });
+  return visibleCast().map(function (id) { return 'c:' + id; }).concat(TL.BOARDS.map(function (b) { return 'b:' + b.id; })).filter(function (t) { return ENG.validTarget(V, t, owner); });
 }
+function needCards(owner) { return owner === 'M' ? ((V.prompt && V.prompt.n) || 3) : 1; }
 function cardPickerHtml(owner) {
   if (SEL.owner !== owner) SEL = { owner: owner, plan: [], card: null };
-  var deck = owner === 'M' ? TL.MM_CARDS : TL.P_CARDS, need = owner === 'M' ? 3 : 1;
+  var deck = ENG.handCards(V, owner).map(function (c) { return TL.card(owner, c); }), need = needCards(owner);
   var h = '<div id="hand">';
   deck.forEach(function (c) {
     var used = !ENG.cardAvail(V, owner, c.id), inPlan = SEL.plan.some(function (x) { return x.c === c.id; });
@@ -205,7 +231,7 @@ function cardPickerHtml(owner) {
   h += '<div class="btns"><button class="primary" ' + (SEL.plan.length === need ? '' : 'disabled') + ' onclick="confirmCards()">確定（' + SEL.plan.length + '/' + need + '）</button></div>';
   var tgs = [];
   if (SEL.card) {
-    tgs = allTargets().filter(function (t) {
+    tgs = allTargets(owner).filter(function (t) {
       if (SEL.plan.some(function (x) { return x.t === t; })) return false;
       if (owner !== 'M' && V.placed.some(function (x) { return x.o !== 'M' && x.t === t; })) return false;
       return true;
@@ -223,78 +249,103 @@ function bindPrompt() {
   Array.prototype.forEach.call(document.querySelectorAll('#hand img'), function (im) {
     im.addEventListener('click', function () {
       if (im.classList.contains('used')) return;
-      var need = SEL.owner === 'M' ? 3 : 1;
+      var need = needCards(SEL.owner);
       if (SEL.plan.length >= need) { if (need === 1) SEL.plan = []; else { toast('已選滿，先移除一張'); return; } }
       SEL.card = im.getAttribute('data-card'); render();
     });
   });
 }
 function onTarget(t) {
-  if (SEL.mode === 'abil') { SEL.pick(t); return; }
+  if (SEL.mode === 'abil') { abilPick(t); return; }
   if (!SEL.card) return;
   SEL.plan.push({ c: SEL.card, t: t }); SEL.card = null; SEL.targets = []; render();
+}
+
+// ---------------------------------------------------------------- 能力の対象・追加選択（共通）
+function abilSrc() { return SEL.kind === 'mm' ? SEL.ab.src : SEL.ab.ch; }
+function abilStep() {
+  var a = SEL.ab, p = SEL.p, n = SEL.needs || {};
+  if (a.targets && p.tg == null) return 'tg';
+  if (n.t2 && p.tg2 == null) return 'tg2';
+  if (n.kind && p.kind == null) return 'kind';
+  if (n.v && p.v == null) return 'v';
+  if (n.b && p.b == null) return 'b';
+  return null;
+}
+function abilOptions(step) {
+  var a = SEL.ab, p = SEL.p, n = SEL.needs || {}, src = abilSrc();
+  if (step === 'tg') return a.targets.map(function (t) { return { v: t, l: ENG.anyName(V, t) }; });
+  if (step === 'tg2') return visibleCast().filter(function (x) { return ENG.alive(x) && V.ch[x].area === V.ch[src].area && x !== src && 'c:' + x !== p.tg; }).map(function (x) { return { v: 'c:' + x, l: cn(x) }; });
+  if (step === 'kind') { var ks = n.kind === 'fromT' ? ENG.KINDS.filter(function (k) { return p.tg && V.ch[p.tg.slice(2)][k] > 0; }) : n.kind; return ks.map(function (k) { return { v: k, l: ENG.KN[k] }; }); }
+  if (step === 'v') return n.v.map(function (v) { return { v: v, l: v > 0 ? '+1' : '−1' }; });
+  if (step === 'b') { var bs = n.b === 'all' ? TL.BOARDS.map(function (b) { return b.id; }) : ENG.adjBoards(V.ch[n.b === 'adjSelf' ? src : p.tg.slice(2)].area); return bs.map(function (b) { return { v: b, l: TL.BOARD[b].name }; }); }
+  return [];
+}
+function startAbil(kind, ab) {
+  ENG.bind(V);
+  SEL = { mode: 'abil', kind: kind, ab: ab, needs: kind === 'mm' ? ENG.abilityNeeds(V, ab) : (ab.needs || {}), p: {} };
+  abilNext();
+}
+function abilNext() {
+  var st = abilStep();
+  if (!st) { abilSubmit(); return; }
+  SEL.step = st;
+  SEL.targets = (st === 'tg' || st === 'tg2') ? abilOptions(st).map(function (o) { return o.v; }).filter(function (t) { return /^[cb]:/.test(t); }) : [];
+  render();
+}
+function abilPick(v) { var st = SEL.step; if (st === 'v') v = +v; SEL.p[st] = v; abilNext(); }
+function abilSubmit() {
+  var a = SEL.ab, p = SEL.p, base = SEL.kind === 'mm' ? { t: 'mmAbil', k: a.k, src: a.src, i: a.i } : { t: 'gw', ch: a.ch, i: a.i };
+  ['tg', 'tg2', 'kind', 'v', 'b'].forEach(function (k) { if (p[k] != null) base[k] = p[k]; });
+  act(base);
+}
+function abilPanelHtml(title) {
+  if (SEL.mode !== 'abil' || !SEL.step) return '';
+  var st = SEL.step, lbl = { tg: '選擇對象', tg2: '選擇第二個對象（移動目的地）', kind: '選擇指示物種類', v: '+1 或 −1', b: '選擇地點' }[st];
+  var h = '<div class="ab ok" style="border-color:#ffd27a"><b>' + esc(title) + '</b>：' + lbl;
+  h += '<div class="btns">' + abilOptions(st).map(function (o) { return '<button onclick=\'abilPick(' + JSON.stringify(o.v) + ')\'>' + esc(o.l) + '</button>'; }).join('') + '</div>';
+  if (st === 'tg' || st === 'tg2') h += '<div class="small">（也可直接點盤面上發光的對象）</div>';
+  h += '<button onclick="SEL={};render()">取消</button></div>';
+  return h;
 }
 
 // 脚本家能力
 function mmAbilityHtml() {
   var list = ENG.mmAbilities(V), h = '';
+  if (SEL.mode === 'abil' && SEL.kind === 'mm') h += abilPanelHtml(SEL.ab.l);
   if (!list.length) h += '<div class="small">沒有可用的能力。</div>';
-  list.forEach(function (a, i) { h += '<div class="ab ok" onclick="pickMM(' + i + ')">' + esc(a.l) + '</div>'; });
-  if (SEL.mode === 'abil' && SEL.mm) {
-    h += '<div class="small">→ 選擇對象（盤面發光處）</div>';
-    if (SEL.mm.k === 'doctor') h += '<div class="btns"><label><input type="radio" name="dv" value="1" checked onchange="SEL.v=1">不安+1</label><label><input type="radio" name="dv" value="-1" onchange="SEL.v=-1">不安-1</label></div>';
-  }
+  list.forEach(function (a, i) { h += '<div class="ab ok" onclick="pickMM(' + i + ')">' + esc(a.l) + (a.k === 'puppet' ? '<br><span class="small">' + esc(TL.tx.gw(a.src, a.i)) + '</span>' : '') + '</div>'; });
   h += '<div class="btns"><button class="primary" onclick="act({t:\'mmAbil\',end:1})">結束脚本家能力フェイズ</button></div>';
   return h;
 }
-function pickMM(i) {
-  var a = ENG.mmAbilities(V)[i];
-  SEL = { mode: 'abil', mm: a, v: 1, targets: ENG.mmTargets(V, a) };
-  SEL.pick = function (t) { act({ t: 'mmAbil', k: a.k, src: a.src, tg: t, v: SEL.v }); };
-  render();
-}
+function pickMM(i) { startAbil('mm', ENG.mmAbilities(V)[i]); }
 
 // 主人公友好能力
 function pAbilityHtml() {
-  var list = ENG.gwAbilities(V), h = '<div class="small">點選可用的友好能力（友好カウンター數足夠者）。</div>';
-  var byCh = {};
+  var list = ENG.gwAbilities(V), h = '<div class="small">點選可用的友好能力（' + (ENG.isBack(V) ? '裏世界：以不安カウンター判定' : '友好カウンター數足夠者') + '）。</div>';
+  if (SEL.mode === 'abil' && SEL.kind === 'gw') h = abilPanelHtml(cn(SEL.ab.ch)) + h;
   list.forEach(function (a, i) {
-    h += '<div class="ab ' + (a.ok ? 'ok' : 'no') + '"' + (a.ok ? ' onclick="pickGw(' + i + ')"' : '') + '><b>' + esc(cn(a.ch)) + '</b>（友好' + a.n + (a.once ? '・每輪迴限1次' : '') + '）' + (a.ok ? '' : '<span class="why">' + esc(a.why) + '</span>') + '<br>' + esc(TL.tx.gw(a.ch, a.i)) + '</div>';
+    var txt = a.i < 0 ? a.text : TL.tx.gw(a.ch, a.i);
+    h += '<div class="ab ' + (a.ok ? 'ok' : 'no') + '"' + (a.ok ? ' onclick="pickGw(' + i + ')"' : '') + '><b>' + esc(cn(a.ch)) + '</b>' + (a.i < 0 ? '（特性）' : '（友好' + a.n + (a.once ? '・每輪迴限1次' : '') + '）') + (a.ok ? '' : '<span class="why">' + esc(a.why) + '</span>') + '<br>' + esc(txt) + '</div>';
   });
-  if (SEL.mode === 'abil' && SEL.gw) h = gwTargetHtml() + h;
   h += '<div class="btns"><button class="primary" onclick="act({t:\'gw\',end:1})">結束主人公能力フェイズ</button></div>';
   return h;
 }
-function pickGw(i) {
-  var a = ENG.gwAbilities(V)[i];
-  if (!a.targets && a.fx !== 'illMove') { act({ t: 'gw', ch: a.ch, i: a.i }); return; }
-  SEL = { mode: 'abil', gw: a, v: 1, targets: (a.targets || []).filter(function (t) { return /^[cb]:/.test(t); }) };
-  SEL.pick = function (t) {
-    if (a.fx === 'illMove' && !SEL.b) { SEL.t = t; render(); return; }
-    act({ t: 'gw', ch: a.ch, i: a.i, tg: t, v: SEL.v, b: SEL.b });
-  };
-  render();
-}
-function gwTargetHtml() {
-  var a = SEL.gw, h = '<div class="ab ok" style="border-color:#ffd27a"><b>' + esc(cn(a.ch)) + '</b>：選擇對象';
-  if (a.fx === 'doctorPar') h += '<div class="btns"><label><input type="radio" name="dv" checked onchange="SEL.v=1">不安+1</label><label><input type="radio" name="dv" onchange="SEL.v=-1">不安-1</label></div>';
-  if (a.fx === 'illMove') {
-    h += '<div class="btns">移動目的地：' + TL.BOARDS.map(function (b) { return '<button onclick="SEL.b=\'' + b.id + '\';' + (SEL.t ? 'SEL.pick(SEL.t)' : 'render()') + '">' + b.name + '</button>'; }).join('') + '</div>';
-  }
-  var other = (a.targets || []).filter(function (t) { return !/^[cb]:/.test(t); });
-  h += '<div class="btns">' + (a.targets || []).map(function (t) { return '<button onclick="SEL.pick(\'' + t + '\')">' + esc(ENG.anyName(V, t)) + '</button>'; }).join('') + '</div>';
-  if (!other.length) h += '<div class="small">（也可直接點盤面上發光的對象）</div>';
-  h += '<button onclick="SEL={};render()">取消</button></div>';
-  return h;
-}
+function pickGw(i) { startAbil('gw', ENG.gwAbilities(V)[i]); }
 
 // 最終決戦
+function roleChoices(set) {
+  var sd = TL.SETS[set], r = ['パーソン'].concat(sd.roleOrder);
+  sd.Y.concat(sd.X).forEach(function (x) { Object.keys(x.roles).forEach(function (k) { if (k.indexOf('/') >= 0 && r.indexOf(k) < 0) r.push(k); }); });
+  return r;
+}
 function finalHtml() {
-  var roles = ['パーソン'].concat(TL.SETS[V.scen.set].roleOrder);
-  var h = '<div class="small">為每位角色選擇役職，全部正確即主人公勝利。</div><table class="sch">';
+  var roles = roleChoices(V.scen.set);
+  var tl = []; ENG.bind(V);
+  var h = '<div class="small">為每位角色選擇役職，全部正確即主人公勝利。' + (TL.SETS[V.scen.set].world ? '表／裏會變化的角色請選「表/裏」組合。' : '') + '</div><table class="sch">';
   V.scen.cast.forEach(function (c) {
     var k = knownRole(c.id);
-    h += '<tr><td>' + esc(cn(c.id)) + '</td><td><select id="fg_' + c.id + '">' + roles.map(function (r) { return '<option' + (r === (k || 'パーソン') ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></td></tr>';
+    h += '<tr><td>' + esc(cn(c.id)) + '</td><td><select id="fg_' + c.id + '">' + roles.map(function (r) { return '<option value="' + r + '"' + (r === (k || 'パーソン') ? ' selected' : '') + '>' + esc(TL.tx.roleN(r)) + '</option>'; }).join('') + '</select></td></tr>';
   });
   h += '</table><div class="btns"><button class="primary" onclick="submitFinal()">提交推理</button></div>';
   return h;
@@ -303,6 +354,15 @@ function submitFinal() {
   var m = {}; V.scen.cast.forEach(function (c) { m[c.id] = $('fg_' + c.id).value; });
   if (confirm('確定提交？')) act({ t: 'final', map: m });
 }
+function culpritHtml() {
+  var h = '<div class="small">猜中全部事件的犯人，主人公C（裏切り者）單獨獲勝。</div><table class="sch">';
+  V.scen.inc.forEach(function (inc, i) {
+    var opts = inc.group ? [inc.group] : V.scen.cast.map(function (c) { return c.id; });
+    h += '<tr><td>第' + inc.day + '日 ' + esc(TL.tx.incN(inc.name)) + '</td><td><select id="cg_' + i + '">' + opts.map(function (o) { return '<option value="' + o + '">' + esc(/^b:/.test(o) ? TL.BOARD[o.slice(2)].name + 'の群像' : cn(o)) + '</option>'; }).join('') + '</select></td></tr>';
+  });
+  return h + '</table><div class="btns"><button class="primary" onclick="submitCulprits()">提交</button></div>';
+}
+function submitCulprits() { var m = {}; V.scen.inc.forEach(function (inc, i) { m[i] = $('cg_' + i).value; }); act({ t: 'culprits', map: m }); }
 
 // ---------------------------------------------------------------- 脚本家面板
 function renderMM() {
@@ -312,11 +372,12 @@ function renderMM() {
   var h = '<h3>脚本（非公開）</h3><pre class="small">' + esc(SCEN.describe(V.scen)) + '</pre>';
   if (isHost() && G && !G.over) {
     h += '<details><summary class="small">手動調整（處理規則外情況，會公開記錄）</summary><div class="row"><select id="manT">' +
-      V.scen.cast.map(function (c) { return '<option value="c:' + c.id + '">' + esc(cn(c.id)) + '</option>'; }).join('') +
+      visibleCast().map(function (id) { return '<option value="c:' + id + '">' + esc(cn(id)) + '</option>'; }).join('') +
       TL.BOARDS.map(function (b) { return '<option value="b:' + b.id + '">[' + b.name + ']</option>'; }).join('') + '</select>' +
-      '<select id="manF"><option value="par">不安</option><option value="gw">友好</option><option value="intr">暗躍</option><option value="guard">護衛</option></select>' +
+      '<select id="manF">' + ENG.KINDS.map(function (k) { return '<option value="' + k + '">' + ENG.KN[k] + '</option>'; }).join('') + '</select>' +
       '<button onclick="man(1)">+1</button><button onclick="man(-1)">-1</button></div><div class="row"><button onclick="manK(\'kill\')">死亡</button><button onclick="manK(\'revive\')">蘇生</button>' +
-      '<select id="manB">' + TL.BOARDS.map(function (b) { return '<option value="' + b.id + '">' + b.name + '</option>'; }).join('') + '</select><button onclick="manK(\'move\')">移動</button></div></details>';
+      '<select id="manB">' + TL.BOARDS.map(function (b) { return '<option value="' + b.id + '">' + b.name + '</option>'; }).join('') + '</select><button onclick="manK(\'move\')">移動</button>' +
+      (TL.SETS[V.scen.set].ex ? ' Exゲージ <button onclick="act({t:\'manual\',k:\'ex\',v:1})">+1</button><button onclick="act({t:\'manual\',k:\'ex\',v:-1})">-1</button>' : '') + '</div></details>';
   }
   el.innerHTML = h;
 }
@@ -339,7 +400,7 @@ function renderTab() {
       var now = V.incLog.filter(function (x) { return x.idx === i && x.loop === V.loop; }).length;
       var past = V.incLog.filter(function (x) { return x.idx === i && x.loop !== V.loop; }).map(function (x) { return x.loop; });
       var cul = (V.known || []).filter(function (k) { return k.k === 'culprit' && k.idx === i; })[0];
-      h += '<tr class="' + (now ? 'occ' : '') + '"><td>' + inc.day + '</td><td title="' + esc(TL.tx.inc(inc.name)) + '">' + esc(TL.tx.incN(inc.name)) + (cul ? '<br><span class="small">犯人：' + esc(cn(cul.ch)) + '</span>' : '') + (inc.culprit && SEAT === 'M' ? '<br><span class="small" style="color:#ff9fbf">犯人：' + esc(cn(inc.culprit)) + '</span>' : '') + '</td><td>' + (now ? '発生' : (V.day >= inc.day ? '—' : '')) + '</td><td>' + (past.length ? '第' + past.join(',') + 'ループ発生' : '') + '</td></tr>';
+      h += '<tr class="' + (now ? 'occ' : '') + '"><td>' + inc.day + '</td><td title="' + esc(TL.tx.inc(inc.name)) + '">' + esc(TL.tx.incN(inc.name)) + (inc.group ? '<br><span class="small">群像：' + esc(SCEN.cName(inc.group)) + '</span>' : '') + (cul ? '<br><span class="small">犯人：' + esc(SCEN.cName(cul.ch)) + '</span>' : '') + (inc.culprit && SEAT === 'M' ? '<br><span class="small" style="color:#ff9fbf">犯人：' + esc(SCEN.cName(inc.culprit)) + (inc.pub ? '（真：' + esc(inc.name) + '）' : '') + '</span>' : '') + '</td><td>' + (now ? '発生' : (V.day >= inc.day ? '—' : '')) + '</td><td>' + (past.length ? '第' + past.join(',') + 'ループ発生' : '') + '</td></tr>';
     });
     h += '</table>';
     h += '<div class="small" style="margin-top:6px">登場人物：' + s.cast.map(function (c) { return esc(cn(c.id)); }).join('、') + '</div>';
@@ -349,7 +410,8 @@ function renderTab() {
     if (!V.known || !V.known.length) h += '<div class="small">尚無判明情報。</div>';
     (V.known || []).forEach(function (k) {
       if (k.k === 'role') h += '<div>第' + k.loop + 'ループ：' + esc(cn(k.ch)) + ' ＝ <b>' + esc(k.role) + '</b> <span class="small">' + esc(k.why) + '</span></div>';
-      if (k.k === 'culprit') h += '<div>第' + k.loop + 'ループ：第' + s.inc[k.idx].day + '日「' + esc(s.inc[k.idx].name) + '」の犯人 ＝ <b>' + esc(cn(k.ch)) + '</b></div>';
+      if (k.k === 'culprit') h += '<div>第' + k.loop + 'ループ：第' + s.inc[k.idx].day + '日「' + esc(s.inc[k.idx].pub || s.inc[k.idx].name) + '」の犯人 ＝ <b>' + esc(SCEN.cName(k.ch)) + '</b></div>';
+      if (k.k === 'same') h += '<div>第' + k.loop + 'ループ：' + esc(cn(k.ch)) + ' と同じ役職 ＝ <b>' + esc(k.list.length ? k.list.map(cn).join('、') : 'なし') + '</b></div>';
       if (k.k === 'ruleX') h += '<div>第' + k.loop + 'ループ：ルールX「<b>' + esc(k.name) + '</b>」が使われている</div>';
     });
     h += '</div>';
@@ -375,7 +437,7 @@ function openNew() {
   h += '<div class="row" id="netAiRow"><label><input type="checkbox" id="nAi" ' + (CFG.ai ? 'checked' : '') + '> 連線時由 AI 當脚本家（所有人當主人公合作）</label></div>';
   h += '<div class="row"><b>主角 AI</b>' + [0, 1, 2].map(function (i) { return '<label><input type="checkbox" id="nPA' + i + '"' + ((CFG.pAI || [])[i] ? ' checked' : '') + '> 主人公' + TL.PROT[i] + '</label>'; }).join('') +
     '<span class="small">（勾選的主角由電腦操作；全勾＋人類脚本家＝你當脚本家對抗 AI 主角，全勾＋AI 脚本家＝觀戰）</span></div>';
-  h += '<div class="row"><b>惨劇セット</b><select id="nSet"><option value="FS">First Steps（入門）</option><option value="BTX">Basic Tragedy Χ</option></select>' +
+  h += '<div class="row"><b>惨劇セット</b><select id="nSet">' + TL.SET_ORDER.map(function (k) { return '<option value="' + k + '">' + TL.SETS[k].name + (k === 'FS' ? '（入門）' : '') + '</option>'; }).join('') + '</select>' +
     '<b>難度</b><select id="nDiff"><option value="1">易（5ループ）</option><option value="2" selected>普通（4ループ）</option><option value="3">難（3ループ）</option></select></div>';
   h += '<div class="row"><b>脚本</b><label><input type="radio" name="ns" value="rnd" checked> 隨機產生</label><label><input type="radio" name="ns" value="edit"> 自訂（脚本編輯器）</label></div>';
   h += '<div id="edWrap"></div>';
@@ -423,18 +485,24 @@ function startNew() {
 // ---------------------------------------------------------------- 脚本編輯器
 var ED = {
   open: function (set) {
-    var sd = TL.SETS[set], roles = ['パーソン'].concat(sd.roleOrder);
+    var sd = TL.SETS[set], roles = roleChoices(set);
     var h = '<div class="ed"><div class="row">ループ <input id="edLoops" type="number" min="1" max="8" value="4" style="width:50px"> 日數 <input id="edDays" type="number" min="2" max="8" value="6" style="width:50px">' +
       ' ルールY <select id="edY">' + sd.Y.map(function (r) { return '<option>' + r.name + '</option>'; }).join('') + '</select>';
     for (var i = 0; i < sd.nX; i++) h += ' ルールX' + (i + 1) + ' <select id="edX' + i + '">' + sd.X.map(function (r, j) { return '<option' + (j === i ? ' selected' : '') + '>' + r.name + '</option>'; }).join('') + '</select>';
     h += ' <span id="edMinusW">マイナス人數 <select id="edMinus"><option>0</option><option>1</option><option selected>2</option></select></span>';
+    h += ' <span id="edY2W">狂った真実の変化先 <select id="edY2">' + sd.Y.map(function (r) { return '<option>' + r.name + '</option>'; }).join('') + '</select></span>';
+    h += ' <span id="edLiarW">嘘憑き追加 <select id="edLiar"><option value="">（なし）</option><option>キラー</option><option>クロマク</option><option>フラグメント</option></select></span>';
     h += ' <button onclick="ED.fillRandom()">隨機填入</button></div>';
     h += '<div class="small" id="edNeed"></div>';
     h += '<table><tr><th>登場</th><th>角色</th><th>役職</th><th>設定</th></tr>';
     TL.CHARS.forEach(function (c) {
-      h += '<tr><td><input type="checkbox" id="edC_' + c.id + '"></td><td title="' + esc(charTip(c.id)) + '">' + c.name + '<span class="small">（臨' + c.lim + '）</span></td><td><select id="edR_' + c.id + '">' + roles.map(function (r) { return '<option>' + r + '</option>'; }).join('') + '</select></td><td>';
+      if (c.spawn) return;
+      h += '<tr><td><input type="checkbox" id="edC_' + c.id + '"></td><td title="' + esc(charTip(c.id)) + '">' + c.name + '<span class="small">（臨' + c.lim + '）</span></td><td><select id="edR_' + c.id + '">' + roles.map(function (r) { return '<option value="' + r + '">' + r + '</option>'; }).join('') + '</select></td><td>';
       if (c.id === 'boss') h += 'テリトリー <select id="edTurf">' + TL.BOARDS.map(function (b) { return '<option value="' + b.id + '">' + b.name + '</option>'; }).join('') + '</select>';
       if (c.id === 'god') h += '登場ループ <input id="edGod" type="number" min="1" max="8" value="1" style="width:40px">';
+      if (c.id === 'transfer') h += '登場日 <input id="edTransfer" type="number" min="1" max="8" value="2" style="width:40px">';
+      if (c.id === 'copycat') h += '複製對象 <select id="edCopy">' + TL.CHARS.filter(function (x) { return x.id !== 'copycat' && !x.spawn; }).map(function (x) { return '<option value="' + x.id + '">' + x.name + '</option>'; }).join('') + '</select>';
+      if (c.id === 'parttime') h += '<span class="small">（役職は隱藏，由アルバイト？繼承）</span>';
       h += '</td></tr>';
     });
     h += '</table><b>事件</b><table id="edInc"></table><button onclick="ED.addInc()">＋事件</button>';
@@ -447,40 +515,56 @@ var ED = {
   addInc: function (inc) {
     var sd = TL.SETS[ED.set], i = ED.incs.length; ED.incs.push(1);
     var tr = document.createElement('tr'); tr.id = 'edI' + i;
-    tr.innerHTML = '<td>第<input type="number" min="1" max="8" value="' + (inc ? inc.day : i + 2) + '" style="width:40px" class="edDay">日</td><td><select class="edName">' + sd.incidents.map(function (n) { return '<option' + (inc && inc.name === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></td><td>犯人 <select class="edCul">' + TL.CHARS.map(function (c) { return '<option value="' + c.id + '"' + (inc && inc.culprit === c.id ? ' selected' : '') + '>' + c.name + '</option>'; }).join('') + '</select></td><td><button onclick="this.closest(\'tr\').remove();ED.check()">✕</button></td>';
+    var cul = TL.CHARS.filter(function (c) { return !c.spawn; }).map(function (c) { return '<option value="' + c.id + '"' + (inc && inc.culprit === c.id ? ' selected' : '') + '>' + c.name + '</option>'; }).join('') +
+      TL.BOARDS.map(function (b) { return '<option value="b:' + b.id + '"' + (inc && inc.culprit === 'b:' + b.id ? ' selected' : '') + '>[' + b.name + 'の群像]</option>'; }).join('');
+    tr.innerHTML = '<td>第<input type="number" min="1" max="8" value="' + (inc ? inc.day : i + 2) + '" style="width:40px" class="edDay">日</td><td><select class="edName">' + sd.incidents.map(function (n) { return '<option' + (inc && inc.name === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></td><td>犯人 <select class="edCul">' + cul + '</select></td>' +
+      '<td class="edPubW">公開名 <select class="edPub"><option value="">（同じ）</option>' + sd.incidents.filter(function (n) { return n !== '偽装事件'; }).map(function (n) { return '<option' + (inc && inc.pub === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></td><td><button onclick="this.closest(\'tr\').remove();ED.check()">✕</button></td>';
     $('edInc').appendChild(tr); ED.check();
   },
   read: function () {
     var sd = TL.SETS[ED.set], s = { set: ED.set, loops: +$('edLoops').value, days: +$('edDays').value, Y: $('edY').value, X: [], cast: [], inc: [], title: '自訂脚本' };
     for (var i = 0; i < sd.nX; i++) s.X.push($('edX' + i).value);
+    var xr = s.X.map(function (n) { return SCEN.rule(ED.set, 'X', n) || {}; });
     if (s.X.indexOf('最低の脚本') >= 0) s.minusN = +$('edMinus').value;
+    if (xr.some(function (x) { return x.madTruth; })) s.Y2 = $('edY2').value;
+    if (xr.some(function (x) { return x.liar; }) && $('edLiar').value) s.liarAdd = $('edLiar').value;
     TL.CHARS.forEach(function (c) {
-      if (!$('edC_' + c.id).checked) return;
+      if (c.spawn || !$('edC_' + c.id).checked) return;
       var o = { id: c.id, role: $('edR_' + c.id).value };
       if (c.id === 'boss') o.turf = $('edTurf').value;
       if (c.id === 'god') o.godLoop = +$('edGod').value;
+      if (c.id === 'transfer') o.transferDay = +$('edTransfer').value;
+      if (c.id === 'copycat') o.copyOf = $('edCopy').value;
       s.cast.push(o);
     });
     Array.prototype.forEach.call(document.querySelectorAll('#edInc tr'), function (tr) {
-      s.inc.push({ day: +tr.querySelector('.edDay').value, name: tr.querySelector('.edName').value, culprit: tr.querySelector('.edCul').value });
+      var o = { day: +tr.querySelector('.edDay').value, name: tr.querySelector('.edName').value, culprit: tr.querySelector('.edCul').value };
+      if (o.name === '偽装事件' && tr.querySelector('.edPub').value) o.pub = tr.querySelector('.edPub').value;
+      s.inc.push(o);
     });
     s.inc.sort(function (a, b) { return a.day - b.day; });
     return s;
   },
   check: function () {
     var s = ED.read();
+    var xr = s.X.map(function (n) { return SCEN.rule(ED.set, 'X', n) || {}; });
     $('edMinusW').style.display = s.X.indexOf('最低の脚本') >= 0 ? '' : 'none';
+    $('edY2W').style.display = xr.some(function (x) { return x.madTruth; }) ? '' : 'none';
+    $('edLiarW').style.display = xr.some(function (x) { return x.liar; }) ? '' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#edInc tr'), function (tr) { tr.querySelector('.edPubW').style.visibility = tr.querySelector('.edName').value === '偽装事件' ? 'visible' : 'hidden'; });
     var need = SCEN.requiredRoles(s);
     $('edNeed').textContent = '需要的役職：' + Object.keys(need).map(function (r) { return r + '×' + need[r]; }).join('、');
-    $('edErr').textContent = SCEN.validate(s).join(' ／ ');
+    $('edErr').textContent = SCEN.validate(JSON.parse(JSON.stringify(s))).join(' ／ ');
   },
   fillRandom: function () {
     var s = SCEN.random(ED.set, 2); if (!s) return;
     $('edLoops').value = s.loops; $('edDays').value = s.days; $('edY').value = s.Y;
     s.X.forEach(function (x, i) { $('edX' + i).value = x; });
     if (s.minusN != null) $('edMinus').value = s.minusN;
-    TL.CHARS.forEach(function (c) { $('edC_' + c.id).checked = false; $('edR_' + c.id).value = 'パーソン'; });
-    s.cast.forEach(function (c) { $('edC_' + c.id).checked = true; $('edR_' + c.id).value = c.role; if (c.turf) $('edTurf').value = c.turf; if (c.godLoop) $('edGod').value = c.godLoop; });
+    if (s.Y2) $('edY2').value = s.Y2;
+    $('edLiar').value = s.liarAdd || '';
+    TL.CHARS.forEach(function (c) { if (c.spawn) return; $('edC_' + c.id).checked = false; $('edR_' + c.id).value = 'パーソン'; });
+    s.cast.forEach(function (c) { $('edC_' + c.id).checked = true; $('edR_' + c.id).value = SCEN.roleStr(c); if (c.turf) $('edTurf').value = c.turf; if (c.godLoop) $('edGod').value = c.godLoop; if (c.transferDay) $('edTransfer').value = c.transferDay; if (c.copyOf) $('edCopy').value = c.copyOf; });
     $('edInc').innerHTML = ''; ED.incs = [];
     s.inc.forEach(function (i) { ED.addInc(i); });
     ED.check();
@@ -583,7 +667,7 @@ $('seatSel').addEventListener('change', function () {
   try { CFG = JSON.parse(localStorage.getItem(CFG_KEY)) || CFG; } catch (e) {}
   if (!CFG.pAI) CFG.pAI = [false, false, false];
   try { G = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { G = null; }
-  if (G && G.v !== 1) G = null;
+  if (G && G.v !== 2) G = null;
   if (CFG.mode === 'net') CFG.mode = CFG.ai ? 'ai' : 'hot';
   SEAT = CFG.ai ? 'P' : (localStorage.getItem('TL_SIM_SEAT') || 'P');
   var q = new URLSearchParams(location.search);

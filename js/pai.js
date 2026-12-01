@@ -118,7 +118,8 @@ var PAI = (function () {
     s += (M.hot[t] || 0) * 0.5;
     return s;
   }
-  var FX_VAL = { roleSameArea: 4, roleSelf: 3.5, mysteryRole: 3.5, roleTurf: 4, culpritOccurred: 3, culpritAny: 3, informer: 4, mikoIntr: 2.5, intrMinus: 3,
+  var FX_VAL = { roleCorpse: 3.5, teacherPar: 2.5, roleStudent: 3.5, intrToGw: 3, protImmortal: 3.5, copyRole: 3, gwToCritical: 1.5, roleCritical: 4, sisterUse: 2, ptRole: 4, hopeDespair: 2.5, moveCounter: 1,
+    roleSameArea: 4, roleSelf: 3.5, mysteryRole: 3.5, roleTurf: 4, culpritOccurred: 3, culpritAny: 3, informer: 4, mikoIntr: 2.5, intrMinus: 3,
     parMinusStudent: 2.5, parMinus: 2.5, nursePar: 2.5, doctorPar: 2.5, gwPlus: 2, richGw: 2, guard: 3, revive: 2, repCard: 1.5, henchStop: 1.5, sciClear: 1, kill: 1 };
   function gwValue(id) {
     // 給這名角色友好的價值：最近一個還沒達到的友好能力
@@ -130,9 +131,9 @@ var PAI = (function () {
 
   // ================================================================ 出牌
   function chooseCard(p) {
-    var cards = TL.P_CARDS.filter(function (c) { return ENG.cardAvail(V, p, c.id); });
+    var cards = ENG.handCards(V, p).filter(function (c) { return ENG.cardAvail(V, p, c); }).map(function (c) { return TL.card(p, c); });
     var ts = castIds().map(function (i) { return 'c:' + i; }).concat(TL.BOARDS.map(function (b) { return 'b:' + b.id; }))
-      .filter(function (t) { return ENG.validTarget(V, t) && !V.placed.some(function (x) { return x.o !== 'M' && x.t === t; }); });
+      .filter(function (t) { return ENG.validTarget(V, t, p) && !V.placed.some(function (x) { return x.o !== 'M' && x.t === t; }); });
     var niUsed = V.placed.some(function (x) { return x.o !== 'M' && x.c === 'p5'; });
     var mmOn = function (t) { return V.placed.some(function (x) { return x.o === 'M' && x.t === t; }); };
     var best = null;
@@ -143,6 +144,7 @@ var PAI = (function () {
         else if (!isC) s -= 10;
         else if (c.k === 'par' && c.v < 0) s += V.ch[id].par > 0 ? parDanger(id) * 3 + (mm ? 1 : 0) - 1.2 : -5;
         else if (c.k === 'par') s -= 3;
+        else if (c.k === 'hope') s += kpScore(id) * 1.2 + (hasRefuseHint(id) ? 1.5 : 0) - 0.5;
         else if (c.k === 'gw') s += gwValue(id) * (c.v === 2 ? 1.2 : 0.8) - (c.once ? 0.8 : 0);
         else if (c.k === 'noMv') s += mm ? (kpScore(id) + ((M.ev[id] || {})['キラー'] || 0) + ((M.ev[id] || {})['シリアルキラー'] || 0)) * 0.6 : -2;
         else if (c.k === 'mv') {
@@ -161,6 +163,7 @@ var PAI = (function () {
   }
 
   // ================================================================ 友好能力
+  function hasRefuseHint(id) { return !!M.refused[id]; }
   function suspicion(id) { var e = M.ev[id] || {}, s = 0; Object.keys(e).forEach(function (r) { s += Math.max(0, e[r]); }); return s; }
   function pickTarget(a) {
     var ts = a.targets || [], fx = a.fx, best = null;
@@ -171,13 +174,16 @@ var PAI = (function () {
         if (/par|Par/.test(fx) && fx !== 'parPlusAny') s += parDanger(v) * 2 + V.ch[v].par * 0.2 - (V.ch[v].par ? 0 : 5);
         if (fx === 'gwPlus' || fx === 'richGw') s += gwValue(v);
         if (fx === 'guard') s += kpScore(v) + V.ch[v].intr * 0.5;
-        if (fx === 'intrMinus') s += V.ch[v].intr ? intrDanger(t) : -5;
+        if (fx === 'intrMinus' || fx === 'intrToGw') s += V.ch[v].intr ? intrDanger(t) : -5;
+        if (fx === 'hopeDespair') s += kpScore(v) + 0.5;
+        if (fx === 'gwToCritical' || fx === 'ptRole') s += gwValue(v) + 0.5;
         if (fx === 'kill') { var r = knownRole(v); s += (r === 'キラー' || r === 'シリアルキラー') ? 5 : -10; }
         if (fx === 'revive') s += kpScore(v) + (knownRole(v) === 'フレンド' ? 4 : 0) + 1;
       } else if (k === 'b') s += fx === 'intrMinus' ? (V.bd[v] ? intrDanger(t) : -5) : 0;
       else if (k === 'i') { var idx = +v; s += knownCulprit(idx) ? -10 : (DANGER[V.scen.inc[idx].name] || 1) + (V.scen.inc[idx].day >= V.day ? 1 : 0); }
       else if (k === 'x') s += knownX().indexOf(v) >= 0 ? -10 : 1;
       else if (k === 'k') s += { p2: 3, p8: 2, p4: 1.5 }[v] || 0;
+      else if (k === 'g') { var pp = v.split('#'); s += (FX_VAL[TL.CHAR[pp[0]].gw[+pp[1]].fx] || 0) - 1; }
       return s;
     };
     ts.forEach(function (t) { var s = sc(t); if (!best || s > best.s) best = { t: t, s: s }; });
@@ -192,8 +198,12 @@ var PAI = (function () {
       if (a.targets) {
         var b = pickTarget(a); if (!b || b.s < 0.5) return;
         act.tg = b.t; v += Math.min(b.s, 4) * 0.3;
-        if (a.fx === 'doctorPar') act.v = -1;
       }
+      var nd = a.needs || {};
+      if (nd.v) act.v = -1;
+      if (nd.kind) { var ks = nd.kind === 'fromT' ? ENG.KINDS.filter(function (k) { return act.tg && V.ch[act.tg.slice(2)][k] > 0; }) : nd.kind; if (!ks.length) return; act.kind = ks.indexOf('hope') >= 0 ? 'hope' : ks.indexOf('intr') >= 0 ? 'intr' : ks[0]; }
+      if (nd.b) { var bs = nd.b === 'adjSelf' ? ENG.adjBoards(V.ch[a.ch].area) : TL.BOARDS.map(function (x) { return x.id; }); act.b = bs[Math.floor(R() * bs.length)]; }
+      if (nd.t2) { var o2 = castIds().filter(function (x) { return alive(x) && V.ch[x].area === V.ch[a.ch].area && 'c:' + x !== act.tg && x !== a.ch; }); if (!o2.length) return; act.tg2 = 'c:' + o2[0]; }
       if (a.fx === 'henchStop' && !V.scen.inc.some(function (i) { return i.day >= V.day; })) return;
       if (a.fx === 'sciClear' && V.ch[a.ch].intr + V.ch[a.ch].par < 2) return;
       if (!best || v > best.v) best = { v: v, a: act };
@@ -218,12 +228,17 @@ var PAI = (function () {
       var need = SCEN.requiredRoles(cb), slots = {};
       Object.keys(need).forEach(function (r) { slots[r] = need[r]; });
       var ok = true;
-      Object.keys(known).forEach(function (id) { var r = known[id]; if (r === 'パーソン') return; if (!slots[r]) ok = false; else slots[r]--; });
+      var knownAssign = {};
+      Object.keys(known).forEach(function (id) {
+        var r = known[id]; if (r === 'パーソン') return;
+        var key = slots[r] ? r : Object.keys(slots).filter(function (k) { return slots[k] && k.split('/').indexOf(r) >= 0; })[0];
+        if (!key) ok = false; else { slots[key]--; knownAssign[id] = key; }
+      });
       if (!ok) return;
       if (kpDead.length && !need['キーパーソン'] && !need['ファクター']) return;
       var y = SCEN.rule(set, 'Y', cb.Y), assign = {}, total = 0, pairs = [];
       cast.forEach(function (id) {
-        if (known[id]) { assign[id] = known[id]; return; }
+        if (known[id]) { assign[id] = knownAssign[id] || known[id]; return; }
         Object.keys(slots).forEach(function (r) {
           if (!slots[r]) return;
           var s = ((M.ev[id] || {})[r] || 0) + R() * 0.3;
@@ -245,6 +260,31 @@ var PAI = (function () {
     return { t: 'final', map: map };
   }
 
+  function chooseOpt(p) {
+    var o = p.opts.map(function (x) { return x.v; }), h = p.h, best = null;
+    var sc = function (v) {
+      if (v === '' || v == null) return 0.5;
+      var id = String(v).replace(/^c:/, '');
+      if (h === 'incKill') return V.ch[id] ? (((M.ev[id] || {})['キラー'] || 0) + ((M.ev[id] || {})['シリアルキラー'] || 0) + suspicion(id) * 0.3 - kpScore(id) * 2 - (knownRole(id) === 'フレンド' ? 5 : 0)) : 0;
+      if (h === 'incHope') return V.ch[id] ? kpScore(id) + 0.5 : 0;
+      if (h === 'ansCharm') return V.ch[id] ? gwValue(id) : 0;
+      if (h === 'incBreak') return String(v).charAt(0) === 'b' ? ENG.bdIntr(V, id) * 1.2 : (V.ch[id] ? V.ch[id].intr : 0);
+      if (h === 'ansSciEx') return v === -1 ? 1 : 0;
+      return R();
+    };
+    o.forEach(function (v) { var s = sc(v) + R() * 0.1; if (!best || s > best.s) best = { v: v, s: s }; });
+    return best ? best.v : o[0];
+  }
+  function culpritGuessAct() {
+    var map = {};
+    V.scen.inc.forEach(function (inc, i) {
+      if (inc.group) { map[i] = inc.group; return; }
+      var k = knownCulprit(i), c = M.cand[incKey(inc.name, inc.day)];
+      map[i] = k || (c && c[0]) || castIds()[Math.floor(R() * castIds().length)];
+    });
+    return { t: 'culprits', map: map };
+  }
+
   // ================================================================ 入口
   // seatOk(who)：這個提示是否由 AI 主角負責
   function act(G) {
@@ -254,6 +294,9 @@ var PAI = (function () {
     if (p.kind === 'pAbility') return chooseAbility();
     if (p.kind === 'nextLoop') return { t: 'ans', v: 1 };
     if (p.kind === 'final') return finalGuess();
+    if (p.kind === 'culpritGuess') return culpritGuessAct();
+    if (p.kind === 'yesno') return { t: 'ans', v: p.h === 'ansWizardEx' ? false : true };
+    if (p.kind === 'choice') return { t: 'ans', v: chooseOpt(p) };
     return null;
   }
   return { act: act, observe: observe };

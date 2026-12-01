@@ -167,3 +167,14 @@ table.sch tr.occ td { color: #ff6b6b; }
 .refDockHead h3 { margin: 0; }
 #refDock .refBody { max-height: none; }
 #refDock .sheet.wide .shSide { flex-basis: 340px; }
+/* 擴充 */
+.exg img { width: 18px; vertical-align: middle; }
+.exg { font-weight: bold; color: #ff9fe6; }
+.world { border-radius: 3px; padding: 0 6px; font-size: 12px; font-weight: bold; }
+.world.front { background: #e8e2f0; color: #222; }
+.world.back { background: #4b1d5e; color: #ffd6ff; border: 1px solid #c77dff; }
+.marks { position: absolute; top: 34px; left: 2px; display: flex; flex-direction: column; gap: 1px; }
+.marks img { width: 20px; height: 20px; object-fit: contain; border-radius: 2px; }
+.curseImg { width: 18px; height: 24px; }
+.shRule td.ct.ura { background: #222; color: #fff; }
+.shNote { background: #fff; border: 1px solid #999; padding: 4px 6px; font-size: 11px; margin-bottom: 6px; }

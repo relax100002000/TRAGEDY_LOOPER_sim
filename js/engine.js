@@ -120,7 +120,7 @@ var ENG = (function () {
       ex: 0, exInc: false, worldMove: false, curseBd: {}, closed: [], noMove: {}, servantExtra: [],
       deadTok: {}, friendTok: {}, firstOcc: {}, hound: false, houndFire: false, madNight: false, silver: false,
       madness: false, oneCardDay: 0, oneCardDie: false, willHope: false, yAlt: false, exCard: null,
-      guess: null, seq: 0
+      guess: null, seq: 0, gid: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36)
     };
     G.scen.cast.forEach(function (c) {
       var t = TL.splitRole(c.role); if (t.back) { c.role = t.front; c.back = t.back; }

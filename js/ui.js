@@ -344,7 +344,7 @@ function finalHtml() {
   var tl = []; ENG.bind(V);
   var h = '<div class="small">為每位角色選擇役職，全部正確即主人公勝利。' + (TL.SETS[V.scen.set].world ? '表／裏會變化的角色請選「表/裏」組合。' : '') + '</div><table class="sch">';
   V.scen.cast.forEach(function (c) {
-    var k = knownRole(c.id);
+    var k = knownRole(c.id) || NOTE.roleGuess(c.id);
     h += '<tr><td>' + esc(cn(c.id)) + '</td><td><select id="fg_' + c.id + '">' + roles.map(function (r) { return '<option value="' + r + '"' + (r === (k || 'パーソン') ? ' selected' : '') + '>' + esc(TL.tx.roleN(r)) + '</option>'; }).join('') + '</select></td></tr>';
   });
   h += '</table><div class="btns"><button class="primary" onclick="submitFinal()">提交推理</button></div>';
@@ -392,6 +392,8 @@ Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function
 });
 function renderTab() {
   var el = $('tab'), h = '';
+  if (TAB === 'note' && V) { NOTE.render(el); return; }
+  el.removeAttribute('data-note-key');
   if (!V) { el.innerHTML = '<div class="small">—</div>'; return; }
   var s = V.scen, set = TL.SETS[s.set];
   if (TAB === 'sch') {
@@ -490,6 +492,58 @@ function startNew() {
   changed();
   if (m === 'net' && !NET.peer) hostRoom();
 }
+
+// ---------------------------------------------------------------- 筆記（只存在這台電腦、這個座位；不會傳給其他玩家）
+var NOTE = {
+  key: function () { return 'TL_NOTE_' + ((V && V.gid) || 'default') + '_' + SEAT; },
+  data: function () { try { return JSON.parse(localStorage.getItem(NOTE.key())) || {}; } catch (e) { return {}; } },
+  put: function (f) { var d = NOTE.data(); f(d); d.t = Date.now(); try { localStorage.setItem(NOTE.key(), JSON.stringify(d)); } catch (e) {} NOTE.prune(); },
+  prune: function () { // 只保留最近 30 局的筆記
+    try { var ks = []; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (/^TL_NOTE_/.test(k)) ks.push(k); }
+      if (ks.length <= 30) return; ks.map(function (k) { var d = {}; try { d = JSON.parse(localStorage.getItem(k)) || {}; } catch (e) {} return { k: k, t: d.t || 0 }; }).sort(function (a, b) { return a.t - b.t; }).slice(0, ks.length - 30).forEach(function (x) { localStorage.removeItem(x.k); }); } catch (e) {}
+  },
+  roleGuess: function (id) { var r = (NOTE.data().role || {})[id]; return r || null; },
+  ST: ['', '○', '✕', '？'],
+  render: function (el) {
+    var key = NOTE.key();
+    if (el.getAttribute('data-note-key') === key) { NOTE.refreshKnown(); return; }   // 輸入中不重繪
+    el.setAttribute('data-note-key', key);
+    var d = NOTE.data(), s = V.scen, sd = TL.SETS[s.set], roles = roleChoices(s.set);
+    var h = '<div class="small">筆記只存在這台電腦、目前的視角（' + esc(SEAT === 'M' ? '脚本家' : SEAT === 'P' ? '主人公（全員）' : '主人公' + TL.PROT[+SEAT.charAt(1)]) + '），不會傳給其他玩家。最後的戰鬥會自動帶入你猜的身分。</div>';
+    h += '<h4 class="nh">身分推理</h4><table class="sch note"><tr><th>角色</th><th>猜測身分</th><th>備註</th></tr>';
+    s.cast.forEach(function (c) {
+      var g = (d.role || {})[c.id] || '';
+      h += '<tr><td>' + esc(cn(c.id)) + '<span class="small nk" data-nk="' + c.id + '"></span></td><td><select data-role="' + c.id + '"><option value="">—</option>' + roles.map(function (r) { return '<option value="' + r + '"' + (r === g ? ' selected' : '') + '>' + esc(TL.tx.roleN(r)) + '</option>'; }).join('') + '</select></td>' +
+        '<td><input data-cn="' + c.id + '" value="' + esc((d.cn || {})[c.id] || '') + '" style="width:100%"></td></tr>';
+    });
+    h += '</table>';
+    h += '<h4 class="nh">事件犯人</h4><table class="sch note"><tr><th>日</th><th>事件</th><th>猜測犯人</th></tr>';
+    s.inc.forEach(function (inc, i) {
+      var g = (d.cul || {})[i] || '';
+      var opts = inc.group ? [inc.group] : s.cast.map(function (c) { return c.id; });
+      h += '<tr><td>' + inc.day + '</td><td>' + esc(TL.tx.incN(inc.name)) + '</td><td><select data-cul="' + i + '"><option value="">—</option>' + opts.map(function (o) { return '<option value="' + o + '"' + (o === g ? ' selected' : '') + '>' + esc(SCEN.cName(o)) + '</option>'; }).join('') + '</select></td></tr>';
+    });
+    h += '</table>';
+    h += '<h4 class="nh">規則候補 <span class="small">（點一下切換：○可能／✕排除／？存疑）</span></h4><div class="ruleNote">';
+    [['Y', sd.Y], ['X', sd.X]].forEach(function (g) {
+      h += '<div><b>規則' + g[0] + '</b> ' + g[1].map(function (r) { var st = (d.rule || {})[r.name] || 0; return '<span class="rn st' + st + '" data-rule="' + esc(r.name) + '" title="' + esc(TL.tx.rule(r) || '') + '">' + NOTE.ST[st] + esc(TL.tx.ruleN(r.name)) + '</span>'; }).join('') + '</div>';
+    });
+    h += '</div><h4 class="nh">自由筆記</h4><textarea id="noteFree" rows="8" style="width:100%" placeholder="每輪迴的發現、懷疑、作戰…">' + esc(d.free || '') + '</textarea>';
+    h += '<div class="btns"><button onclick="NOTE.stamp()">插入目前輪迴／日</button><button onclick="NOTE.clear()">清空筆記</button></div>';
+    el.innerHTML = h;
+    el.querySelectorAll('select[data-role]').forEach(function (x) { x.addEventListener('change', function () { NOTE.put(function (d) { (d.role = d.role || {})[x.getAttribute('data-role')] = x.value; }); }); });
+    el.querySelectorAll('select[data-cul]').forEach(function (x) { x.addEventListener('change', function () { NOTE.put(function (d) { (d.cul = d.cul || {})[x.getAttribute('data-cul')] = x.value; }); }); });
+    el.querySelectorAll('input[data-cn]').forEach(function (x) { x.addEventListener('input', function () { NOTE.put(function (d) { (d.cn = d.cn || {})[x.getAttribute('data-cn')] = x.value; }); }); });
+    el.querySelectorAll('.rn').forEach(function (x) { x.addEventListener('click', function () { var n = x.getAttribute('data-rule'), st; NOTE.put(function (d) { d.rule = d.rule || {}; st = ((d.rule[n] || 0) + 1) % 4; d.rule[n] = st; }); x.className = 'rn st' + st; x.textContent = NOTE.ST[st] + TL.tx.ruleN(n); }); });
+    $('noteFree').addEventListener('input', function () { var v = this.value; NOTE.put(function (d) { d.free = v; }); });
+    NOTE.refreshKnown();
+  },
+  refreshKnown: function () { // 已判明的身分顯示在角色名旁
+    document.querySelectorAll('.nk').forEach(function (x) { var r = knownRole(x.getAttribute('data-nk')); x.textContent = r ? '（判明：' + r + '）' : ''; });
+  },
+  stamp: function () { var t = $('noteFree'), s = '【第' + V.loop + 'ループ 第' + V.day + '日】'; t.value += (t.value && !/\n$/.test(t.value) ? '\n' : '') + s; t.dispatchEvent(new Event('input')); t.focus(); },
+  clear: function () { if (!confirm('清空這一局的筆記？')) return; try { localStorage.removeItem(NOTE.key()); } catch (e) {} $('tab').removeAttribute('data-note-key'); renderTab(); }
+};
 
 // ---------------------------------------------------------------- 劇本庫
 function saveCurrentScen() {

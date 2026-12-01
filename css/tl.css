@@ -179,3 +179,10 @@ table.sch tr.occ td { color: #ff6b6b; }
 .shRule td.ct.ura { background: #222; color: #fff; }
 .shNote { background: #fff; border: 1px solid #999; padding: 4px 6px; font-size: 11px; margin-bottom: 6px; }
 .libT td{white-space:nowrap} .libT tr.libSel td{background:#2a2114}
+.nh { margin: 8px 0 3px; color: #ff9fbf; font-size: 13px; }
+table.note select, table.note input { font-size: 12px; }
+.ruleNote > div { margin: 3px 0; font-size: 12px; line-height: 1.9; }
+.rn { display: inline-block; border: 1px solid #555; border-radius: 10px; padding: 0 7px; margin: 0 3px 2px 0; cursor: pointer; user-select: none; }
+.rn.st1 { border-color: #6fcf6f; color: #9fef9f; }
+.rn.st2 { border-color: #555; color: #777; text-decoration: line-through; }
+.rn.st3 { border-color: #ffd27a; color: #ffd27a; }
